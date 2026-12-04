@@ -43,12 +43,10 @@
 .test-house-photo img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover; }
 .test-house--accessories .test-house-photo { grid-column: 2; grid-row: 1; }
 .test-house-content { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: clamp(30px, 4.2vw, 54px); }
-.test-house-logo { width: 100%; height: 112px; display: grid; place-items: center; margin-bottom: 20px; }
+.test-house-logo { width: 100%; height: 128px; display: grid; place-items: center; margin-bottom: 20px; }
 .test-home-logo { width: 155px; height: 70px; object-fit: contain; }
-.test-house-logo .test-home-logo--aira { width: 112px; height: 112px; }
 .test-home-logo--accessories { background: #f8f4ef; border-radius: 2px; padding: 4px; }
-.test-house-logo .test-home-logo--accessories { width: 190px; height: 106px; background: transparent; }
-.test-house-logo .test-home-logo--saree { transform: scale(2.2); }
+.test-house-logo .test-home-logo { width: 210px; height: 118px; padding: 4px; background: #fff; border-radius: 8px; }
 .test-house-content h2 { font-size: 30px; }
 .test-house-content > p { font-size: 14px; color: var(--test-muted); margin: 18px 0; max-width: 375px; }
 .test-house-content ul { list-style: none; padding: 0; margin: 0 0 16px; width: 100%; border-top: 1px solid var(--test-line); }
@@ -142,10 +140,8 @@
   .test-house-photo { min-height: 220px; margin: 36px 36px 0; }
   .test-house--accessories .test-house-photo { grid-column: auto; grid-row: auto; }
   .test-house-content { padding: 28px 22px 34px; }
-  .test-house-logo { height: 96px; }
-  .test-house-logo .test-home-logo--aira { width: 96px; height: 96px; }
-  .test-house-logo .test-home-logo--accessories { height: 90px; }
-  .test-house-logo .test-home-logo--saree { transform: scale(1.9); }
+  .test-house-logo { height: 108px; }
+  .test-house-logo .test-home-logo { width: 204px; height: 100px; }
   .test-arrivals { padding: 42px 0; }
   .test-arrivals-heading { margin-bottom: 20px; }
   .test-arrival { grid-template-columns: 1fr; gap: 16px; padding: 16px; }

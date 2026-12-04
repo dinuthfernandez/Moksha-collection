@@ -19,7 +19,7 @@ const houses = [
       ['Co-ord sets', '/clothing/co-ord-set'],
       ['Girls', '/clothing'],
     ],
-    housePhoto: '/assets/category-tiles/DSC_5662.jpg.jpeg',
+    housePhoto: '/assets/category-tiles/home-clothing-new.png',
     housePhotoAlt: 'Women wearing dresses from Moksha',
     arrivalTitle: 'Made for every day',
     arrivalDescription: "Kurtis, kaftans, sets and girls’ wear",
@@ -36,8 +36,8 @@ const houses = [
       ['Necklaces', '/accessories/necklace'],
       ['Hair accessories', '/accessories/hair-clip'],
     ],
-    housePhoto: '/assets/category-tiles/nose-pin.jpg',
-    housePhotoAlt: 'Nose pin jewellery',
+    housePhoto: '/assets/category-tiles/home-accessories-new.jpeg',
+    housePhotoAlt: 'Woman wearing a necklace and earrings',
     arrivalTitle: 'Complete your look',
     arrivalDescription: 'Earrings, bangles and nettichutti',
   },
@@ -53,8 +53,8 @@ const houses = [
       ['Georgette', '/saree/georgette'],
       ['Mul Cotton', '/saree/mul-cotton'],
     ],
-    housePhoto: '/assets/category-tiles/DSC_5537.jpg.jpeg',
-    housePhotoAlt: 'Woman wearing a red saree',
+    housePhoto: '/assets/category-tiles/home-sarees-new.jpeg',
+    housePhotoAlt: 'Woman wearing a blue and green saree',
     arrivalTitle: 'The art of drapery',
     arrivalDescription: 'Traditional and modern sarees',
   },
@@ -113,9 +113,9 @@ export default function HomeTest() {
               <div className="test-house-content">
                 <div className="test-house-logo">
                   {house.id === 'clothing'
-                    ? <img className="test-home-logo test-home-logo--aira" src="/assets/logo/aira.jpg" alt="Aira by Moksha Collections" />
+                    ? <img className="test-home-logo test-home-logo--aira" src="/assets/logo/aira-black.png" alt="Aira by Moksha Collections" />
                     : house.id === 'accessories'
-                    ? <img className="test-home-logo test-home-logo--accessories" src="/assets/logo/accessories-logo.jpeg" alt="Azhaku by Moksha Collections" />
+                    ? <img className="test-home-logo test-home-logo--accessories" src="/assets/logo/azhaku-black.png" alt="Azhaku by Moksha Collections" />
                     : <Logo house={house} />}
                 </div>
                 <h2>{house.title}</h2>

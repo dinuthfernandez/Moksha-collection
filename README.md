@@ -51,6 +51,20 @@ The Zoho delivery service item (SKU `DELIVERY`) and test items (SKUs beginning
 `TEST-`) are excluded from the customer catalog and sync, even if marked for
 the website in Zoho. Delivery fees still appear normally during checkout.
 
+### Category visibility
+The Clothing, Saree, and Accessories category pages show a subcategory only
+when it contains at least one active storefront product with a valid category
+hierarchy. As with Saree, stock quantity is not checked for category visibility.
+Changes appear after the Zoho sync; category lists may be cached for up to five
+minutes. Zoho subcategory names must also be supported by the website's category
+mapping; unrecognized names are routed to Others.
+
+### Traffic source analytics
+The admin Analytics page shows tracked visit counts and percentages by source.
+Attribution uses the landing link's `utm_source` tag; visits without a tag are
+counted as Direct / Untagged, even when they originated elsewhere. Counts are
+visits per browser session, not individual identified customers.
+
 ### Sub-subcategories
 Run `backend/sql/028_product_sub_subcategories.sql` in the Supabase SQL editor
 before deploying this version. The hourly sync reads Zoho's **Product Sub sub

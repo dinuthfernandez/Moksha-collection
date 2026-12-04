@@ -20,16 +20,16 @@ def list_categories(type: Optional[Literal["clothing", "accessories", "saree"]] 
         if type:
             query = query.eq("type", type)
         rows = query.order("display_order").execute().data or []
-        if type == "saree":
-            live = _saree_slugs_with_products(supabase)
+        if type:
+            live = _slugs_with_products(supabase, type)
             rows = [row for row in rows if row["slug"] in live]
         return rows
 
     return cached(f"categories:{type}", 300, load)
 
 
-def _saree_slugs_with_products(supabase) -> set[str]:
-    """Saree sub-categories are only listed while at least one live product sits under them."""
+def _slugs_with_products(supabase, category_type: str) -> set[str]:
+    """Find subcategories containing at least one active storefront product."""
     slugs: set[str] = set()
     offset = 0
     while True:
@@ -37,7 +37,7 @@ def _saree_slugs_with_products(supabase) -> set[str]:
             supabase.table("products")
             .select("subcategory_slug")
             .eq("is_active", True)
-            .eq("category_slug", "saree")
+            .eq("category_slug", category_type)
         )
         batch = (
             filter_storefront_products(query)

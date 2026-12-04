@@ -223,7 +223,7 @@
   letter-spacing: 0.25em;
   text-transform: uppercase;
 }
-.clothing-hero-logo img { display: block; width: min(180px, 48vw); height: auto; border-radius: 6px; }
+.clothing-hero-logo img { display: block; width: min(180px, 48vw); height: auto; background: #fff; border-radius: 8px; }
 .hero-clothing h1 { font-family: var(--font-brand); font-weight: 400; }
 .hero-clothing h1 span { color: var(--color-magenta); }
 .hero-clothing p { max-width: 570px; }

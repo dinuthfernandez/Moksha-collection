@@ -58,7 +58,7 @@ function ClothingHero() {
       <div className="modern-hero-inner clothing-hero-inner container">
         <span className="clothing-hero-eyebrow">Signature Edit</span>
         <div className="clothing-hero-logo">
-          <img src="/assets/logo/aira.jpg" alt="Aira by Moksha Collections" />
+          <img src="/assets/logo/aira-black.png" alt="Aira by Moksha Collections" />
         </div>
         <h1>Wear Your <span>Confidence.</span></h1>
         <p>Moksha Collections curates considered silhouettes — refined tailoring, fluid drapes, and colour stories made for the way you actually live.</p>
@@ -116,7 +116,7 @@ function LogoHero({ type }: { type: 'accessories' | 'saree' }) {
           {type === 'saree' ? (
             <img src="/assets/logo/saree.png" alt="Pallu & Pleats" />
           ) : (
-            <img src="/assets/logo/accessories-logo.jpeg" alt="Azhaku by Moksha Collections" />
+            <img src="/assets/logo/azhaku-black.png" alt="Azhaku by Moksha Collections" />
           )}
         </div>
         <h1>{c.title}</h1>
