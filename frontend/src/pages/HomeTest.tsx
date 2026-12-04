@@ -36,7 +36,7 @@ const houses = [
       ['Necklaces', '/accessories/necklace'],
       ['Hair accessories', '/accessories/hair-clip'],
     ],
-    housePhoto: '/assets/category-tiles/home-accessories-new.jpeg',
+    housePhoto: '/assets/category-tiles/home-accessories-detail.jpeg',
     housePhotoAlt: 'Woman wearing a necklace and earrings',
     arrivalTitle: 'Complete your look',
     arrivalDescription: 'Earrings, bangles and nettichutti',

@@ -1,4 +1,4 @@
-"""In-memory launch trigger shared between the /launchbutton buzzer and the /launch screen."""
+"""In-memory launch trigger shared between the /button buzzer and the /launch screen."""
 import threading
 import time
 
