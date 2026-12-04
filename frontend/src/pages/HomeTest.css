@@ -60,7 +60,7 @@
 .test-arrival-list { display: grid; gap: 16px; }
 .test-arrival { display: grid; grid-template-columns: 38% 62%; min-height: 290px; padding: 18px; border: 1px solid #786145; color: #faf7f2; background: repeating-linear-gradient(45deg, #0e0a14 0, #0e0a14 36px, #201923 38px, #0e0a14 41px); }
 .test-arrival-content { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 8px 12px; }
-.test-arrival-content .test-home-logo { width: 130px; height: 80px; object-position: left center; margin-bottom: 12px; }
+.test-arrival-content .test-home-logo { width: 130px; height: 80px; padding: 4px; background: #fff; border-radius: 8px; object-position: center; margin-bottom: 12px; }
 .test-arrival-content h3 { font-size: 29px; }
 .test-arrival-content p { font-size: 13px; color: #c8c2cc; margin: 10px 0 14px; }
 .test-category-carousel { min-width: 0; display: flex; flex-direction: column; justify-content: center; }

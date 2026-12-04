@@ -74,6 +74,16 @@ function Logo({ house }: { house: (typeof houses)[number] }) {
   return <img className={`test-home-logo test-home-logo--${house.id}`} src={house.logo} alt={house.brand} />
 }
 
+function CategoryLogo({ house }: { house: (typeof houses)[number] }) {
+  if (house.id === 'clothing') {
+    return <img className="test-home-logo test-home-logo--aira" src="/assets/logo/aira-black.png" alt="Aira by Moksha Collections" />
+  }
+  if (house.id === 'accessories') {
+    return <img className="test-home-logo test-home-logo--accessories" src="/assets/logo/azhaku-black.png" alt="Azhaku by Moksha Collections" />
+  }
+  return <Logo house={house} />
+}
+
 export default function HomeTest() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -128,11 +138,7 @@ export default function HomeTest() {
               </div>
               <div className="test-house-content">
                 <div className="test-house-logo">
-                  {house.id === 'clothing'
-                    ? <img className="test-home-logo test-home-logo--aira" src="/assets/logo/aira-black.png" alt="Aira by Moksha Collections" />
-                    : house.id === 'accessories'
-                    ? <img className="test-home-logo test-home-logo--accessories" src="/assets/logo/azhaku-black.png" alt="Azhaku by Moksha Collections" />
-                    : <Logo house={house} />}
+                  <CategoryLogo house={house} />
                 </div>
                 <h2>{house.title}</h2>
                 <p>{house.description}</p>
@@ -151,7 +157,7 @@ export default function HomeTest() {
             {houses.map((house) => (
               <article className="test-arrival" key={house.id}>
                 <div className="test-arrival-content">
-                  <Logo house={house} />
+                  <CategoryLogo house={house} />
                   <h3>{house.arrivalTitle}</h3>
                   <p>{house.arrivalDescription}</p>
                   <Link className="test-button" to={`/${house.id}`}>Shop {house.brand}</Link>

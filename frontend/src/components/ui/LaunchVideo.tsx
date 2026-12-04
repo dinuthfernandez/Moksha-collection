@@ -79,7 +79,7 @@ export default function LaunchVideo({ onClose }: { onClose: () => void }) {
     >
       <video
         ref={videoRef}
-        src="/assets/video/moksha-launch-landscape.mp4"
+        src="/assets/video/moksha-launch-extended-landscape.mp4"
         loop
         playsInline
         preload="auto"
