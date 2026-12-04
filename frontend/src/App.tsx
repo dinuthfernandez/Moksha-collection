@@ -18,8 +18,6 @@ import MaintenanceGate from './components/layout/MaintenanceGate'
 const SuperAdmin = lazy(() => import('./pages/SuperAdmin'))
 import BackButton from './components/ui/BackButton'
 const HomeTest = lazy(() => import('./pages/HomeTest'))
-const Launch = lazy(() => import('./pages/Launch'))
-const LaunchButton = lazy(() => import('./pages/LaunchButton'))
 const ClothingModern = lazy(() => import('./pages/ClothingModern'))
 const CategoryDetail = lazy(() => import('./pages/CategoryDetail'))
 const ProductDetail = lazy(() => import('./pages/ProductDetail'))
@@ -92,8 +90,6 @@ function AppShell() {
       <RouteSeo />
       <Suspense fallback={<BrandLoader label="Loading" />}>
       <Routes>
-        <Route path="launch" element={<Launch />} />
-        <Route path="launchbutton" element={<LaunchButton />} />
         <Route path="delivery/:token" element={<DeliveryRider />} />
         <Route path="delivery/return/:token" element={<ReturnRider />} />
         <Route path="noonecanfindthisonlyfordinuth" element={<SuperAdmin />} />
