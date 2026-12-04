@@ -65,6 +65,14 @@ Attribution uses the landing link's `utm_source` tag; visits without a tag are
 counted as Direct / Untagged, even when they originated elsewhere. Counts are
 visits per browser session, not individual identified customers.
 
+### Launch showcase
+The `/launchbutton` trigger starts the countdown on open `/launch` screens.
+After the countdown, those screens show the homepage celebration and then loop
+the landscape launch video. The video fills the browser viewport; the Fullscreen
+button enters device fullscreen where supported. If browser autoplay blocks
+sound, it starts muted and provides a Play with sound button. Close video returns
+to the homepage. Normal homepage visits do not show the showcase.
+
 ### Sub-subcategories
 Run `backend/sql/028_product_sub_subcategories.sql` in the Supabase SQL editor
 before deploying this version. The hourly sync reads Zoho's **Product Sub sub

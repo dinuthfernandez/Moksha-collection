@@ -1,8 +1,10 @@
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { Sparkles, Tag, Timer } from 'lucide-react'
 import { getHomeTestVisibility, type HomeTestVisibility } from '../api/homeTestVisibility'
 import { buildWhatsAppLink } from '../utils/whatsapp'
+import Confetti from '../components/ui/Confetti'
+import LaunchVideo from '../components/ui/LaunchVideo'
 import HomeTestCategories from './HomeTestCategories'
 import './HomeTest.css'
 
@@ -73,9 +75,21 @@ function Logo({ house }: { house: (typeof houses)[number] }) {
 }
 
 export default function HomeTest() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [celebrating, setCelebrating] = useState(
+    () => (location.state as { celebrate?: boolean } | null)?.celebrate === true,
+  )
+  const [showLaunchVideo, setShowLaunchVideo] = useState(false)
   const [visibility, setVisibility] = useState<HomeTestVisibility | null>(null)
   const [visibilityError, setVisibilityError] = useState(false)
   const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    if ((location.state as { celebrate?: boolean } | null)?.celebrate) {
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [location.state, location.pathname, navigate])
 
   useEffect(() => {
     let active = true
@@ -92,6 +106,8 @@ export default function HomeTest() {
   const visibleOffers = visibility ? offers.filter((offer) => visibility[offer.key]) : []
   return (
     <div className="test-home">
+      {celebrating && <Confetti mode="rain" durationMs={5000} onDone={() => { setCelebrating(false); setShowLaunchVideo(true) }} />}
+      {showLaunchVideo && <LaunchVideo onClose={() => setShowLaunchVideo(false)} />}
       <div className="test-home-wrap">
         <section className="test-hero" aria-labelledby="test-hero-title">
           <div className="test-hero-inner">

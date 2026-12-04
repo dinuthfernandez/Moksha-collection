@@ -41,7 +41,11 @@ export default function Confetti({ durationMs, mode = 'rain', onDone }: Props) {
   useEffect(() => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx) return
+    if (!canvas || !ctx) {
+      console.error('Could not display the celebration animation')
+      doneRef.current?.()
+      return
+    }
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
     let w = 0, h = 0
