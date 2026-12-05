@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from ..config import get_settings
 from ..database import get_supabase
@@ -49,6 +49,10 @@ class MaintenanceIn(BaseModel):
     enabled: bool
     message: str = Field(default="", max_length=500)
     eta: str = Field(default="", max_length=100)
+
+
+class AutomaticSyncIn(BaseModel):
+    enabled: StrictBool
 
 
 class BypassPasswordIn(BaseModel):
@@ -231,6 +235,31 @@ async def start_zoho_sync(request: Request):
 
     started = zoho_sync_job.start()
     return {"started": started, **zoho_sync_job.snapshot()}
+
+
+@protected.get("/zoho-sync/automatic")
+def automatic_sync_status(response: Response):
+    from ..services.zoho_inventory import automatic_sync_schedule, get_automatic_sync_enabled
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return {"enabled": get_automatic_sync_enabled(), **automatic_sync_schedule()}
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Could not read automatic Zoho sync setting")
+        raise HTTPException(status_code=503, detail="Could not read automatic sync setting.") from exc
+
+
+@protected.post("/zoho-sync/automatic")
+def set_automatic_sync(payload: AutomaticSyncIn, request: Request):
+    from ..services.zoho_inventory import set_automatic_sync_enabled
+
+    try:
+        set_automatic_sync_enabled(payload.enabled)
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Could not save automatic Zoho sync setting")
+        raise HTTPException(status_code=503, detail="Could not save automatic sync setting.") from exc
+    state.audit("automatic_zoho_sync_enabled" if payload.enabled else "automatic_zoho_sync_disabled", _client_ip(request))
+    return {"enabled": payload.enabled}
 
 
 @protected.get("/zoho-sync/status")

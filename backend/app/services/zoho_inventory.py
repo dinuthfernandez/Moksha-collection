@@ -4,7 +4,7 @@ import logging
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib import parse, request
@@ -20,6 +20,10 @@ from .product_visibility import is_storefront_product
 logger = logging.getLogger(__name__)
 
 _progress_callback: Any = None
+_automatic_next_check: datetime | None = None
+_automatic_checking = False
+_AUTOMATIC_HEARTBEAT_SECONDS = 15
+_AUTOMATIC_HEARTBEAT_TIMEOUT_SECONDS = 60
 
 
 def set_progress_callback(callback: Any) -> None:
@@ -761,6 +765,24 @@ async def sync_products_to_supabase(full: bool = False) -> int:
     return await asyncio.to_thread(_write_products_to_supabase, items, False, not full)
 
 
+def get_automatic_sync_enabled() -> bool:
+    rows = get_supabase().table("app_state").select("value").eq("key", "zoho_automatic_sync").limit(1).execute().data
+    if rows == []:
+        return True
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Invalid automatic Zoho sync response")
+    value = rows[0].get("value")
+    if not isinstance(value, dict) or type(value.get("enabled")) is not bool:
+        raise ValueError("Invalid automatic Zoho sync setting")
+    return value["enabled"]
+
+
+def set_automatic_sync_enabled(enabled: bool) -> None:
+    get_supabase().table("app_state").upsert(
+        {"key": "zoho_automatic_sync", "value": {"enabled": enabled}}
+    ).execute()
+
+
 ALLOWED_SUBCATEGORIES: dict[str, dict[str, str]] = {
     "clothing": {
         "kurti": "Kurti",
@@ -1081,6 +1103,18 @@ def _light_record(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _zoho_group_fields(item: dict[str, Any]) -> dict[str, str | None]:
+    fields = {}
+    for source, target in (("group_id", "zoho_group_id"), ("group_name", "zoho_group_name")):
+        if source not in item:
+            raise ValueError(f"Zoho item {_extract_item_id(item)} is missing {source}; product group was not synced")
+        value = item[source]
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"Zoho item {_extract_item_id(item)} has invalid {source}")
+        fields[target] = (value.strip() or None) if value is not None else None
+    return fields
+
+
 def _category_fields(item: dict[str, Any], subcategories_seen: dict[tuple[str, str], str]) -> dict[str, Any]:
     category_slug = _extract_category_slug(item)
     subcategory_name = _extract_subcategory_name(item)
@@ -1114,6 +1148,7 @@ def _full_record(
         "slug": slug,
         "price": _extract_price(item),
         "compare_at_price": _extract_price(item),
+        **_zoho_group_fields(item),
         **_category_fields(item, subcategories_seen),
         "website_serial": _extract_website_serial(item),
         "color": _extract_color(item),
@@ -1205,6 +1240,11 @@ def _write_products_to_supabase(items: list[dict[str, Any]], partial: bool = Fal
     online_item_ids = {_extract_item_id(item) for item in online_items}
     online_item_ids.discard(None)
 
+    for item in online_items:
+        item_id = _extract_item_id(item)
+        if item_id and (not light or item_id not in existing_map):
+            _zoho_group_fields(item)
+
     # The light sync leaves existing products' descriptions alone; only new products and full syncs read them.
     needs_group = [i for i in online_items if not light or existing_map.get(_extract_item_id(i)) is None]
     group_descriptions = _fetch_group_descriptions(client, {str(i["group_id"]) for i in needs_group if i.get("group_id")})
@@ -1222,7 +1262,7 @@ def _write_products_to_supabase(items: list[dict[str, Any]], partial: bool = Fal
     existing_records: list[tuple[dict[str, Any], dict[str, Any]]] = []
     processed = 0
     category_changed = False
-    _report(50, f"Processing {len(online_items)} online items (names, images, categories)")
+    _report(50, f"Processing {len(online_items)} online items (names, images, categories, product groups)")
     for item in online_items:
         item_id = _extract_item_id(item)
         if not item_id:
@@ -1345,7 +1385,7 @@ def _write_products_to_supabase(items: list[dict[str, Any]], partial: bool = Fal
 _REFRESH_PREVIEW_FIELDS = (
     "name", "description", "zoho_sku", "stock_quantity", "price", "category_slug", "subcategory_name",
     "sub_subcategory_name", "category_hierarchy_valid",
-    "color", "size", "kids_size", "website_serial", "image_url", "is_active",
+    "color", "size", "kids_size", "website_serial", "zoho_group_id", "zoho_group_name", "image_url", "is_active",
 )
 
 
@@ -1377,6 +1417,7 @@ def refresh_product_from_zoho(sku: str) -> dict[str, Any]:
     if item is None:
         raise LookupError(f"SKU {sku} was not found in Zoho Inventory")
     item_id = _extract_item_id(item) or item_id
+    _zoho_group_fields(item)
 
     if item.get("group_id"):
         group_desc = _fetch_group_descriptions(client, {str(item["group_id"])}).get(str(item["group_id"]))
@@ -1425,14 +1466,79 @@ def refresh_product_from_zoho(sku: str) -> dict[str, Any]:
 
 
 async def sync_loop() -> None:
+    global _automatic_next_check, _automatic_checking
     settings = get_settings()
     interval_seconds = settings.zoho_inventory_sync_interval_seconds
-    while True:
+    changed = asyncio.Event()
+    publisher = asyncio.create_task(_publish_automatic_schedule(changed))
+    try:
+        while True:
+            _automatic_next_check = None
+            _automatic_checking = True
+            changed.set()
+            try:
+                if await asyncio.to_thread(get_automatic_sync_enabled):
+                    await sync_products_to_supabase()
+            except Exception:
+                logger.exception("Automatic Zoho inventory sync or setting check failed")
+            finally:
+                _automatic_checking = False
+            _automatic_next_check = datetime.now(timezone.utc) + timedelta(seconds=interval_seconds)
+            changed.set()
+            await asyncio.sleep(interval_seconds)
+    finally:
+        publisher.cancel()
         try:
-            await sync_products_to_supabase()
+            await publisher
+        except asyncio.CancelledError:
+            pass
+
+
+def _write_automatic_schedule(value: dict[str, Any]) -> None:
+    get_supabase().table("app_state").upsert({"key": "zoho_automatic_schedule", "value": value}).execute()
+
+
+async def _publish_automatic_schedule(changed: asyncio.Event) -> None:
+    while True:
+        changed.clear()
+        value = {
+            "next_check_at": _automatic_next_check.isoformat() if _automatic_next_check else None,
+            "checking": _automatic_checking,
+            "heartbeat_at": datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            await asyncio.to_thread(_write_automatic_schedule, value)
         except Exception:
-            logger.exception("Zoho inventory sync failed")
-        await asyncio.sleep(interval_seconds)
+            logger.exception("Could not publish automatic Zoho sync schedule")
+        try:
+            await asyncio.wait_for(changed.wait(), timeout=_AUTOMATIC_HEARTBEAT_SECONDS)
+        except asyncio.TimeoutError:
+            continue
+
+
+def automatic_sync_schedule() -> dict[str, Any]:
+    rows = get_supabase().table("app_state").select("value").eq("key", "zoho_automatic_schedule").limit(1).execute().data
+    if rows == []:
+        return {"next_check_at": None, "checking": False, "scheduler_online": False}
+    if not isinstance(rows, list) or not rows or not isinstance(rows[0].get("value"), dict):
+        raise ValueError("Invalid automatic Zoho sync schedule response")
+    value = rows[0]["value"]
+    if type(value.get("checking")) is not bool or not isinstance(value.get("heartbeat_at"), str):
+        raise ValueError("Invalid automatic Zoho sync schedule")
+    heartbeat = datetime.fromisoformat(value["heartbeat_at"])
+    if heartbeat.tzinfo is None:
+        raise ValueError("Automatic Zoho sync heartbeat has no timezone")
+    age = (datetime.now(timezone.utc) - heartbeat).total_seconds()
+    online = -30 <= age < _AUTOMATIC_HEARTBEAT_TIMEOUT_SECONDS
+    next_check = value.get("next_check_at")
+    if next_check is not None:
+        if not isinstance(next_check, str) or datetime.fromisoformat(next_check).tzinfo is None:
+            raise ValueError("Invalid automatic Zoho sync next check")
+    return {
+        "next_check_at": next_check if online else None,
+        "checking": value["checking"] if online else False,
+        "scheduler_online": online,
+    }
 
 
 def create_invoice_for_order(

@@ -99,12 +99,41 @@ Maintenance state is held in the running process, so this behavior assumes the
 single backend process configured in `render.yaml`.
 
 ### Hourly product image sync
+Super admins can stop or re-enable automatic Zoho syncing in the Overview sync
+card. The setting is stored in Supabase `app_state` (run migration 027 first);
+if it cannot be read, automatic sync is skipped and the error is logged. It
+defaults to enabled when no setting has been saved. A sync already running may
+finish after it is stopped; wait for it to finish before resetting products.
+The switch does not stop manual syncs or separately scheduled scripts, including
+`light_sync.py`. Re-enabling takes effect at the next scheduled check (normally
+within one hour), or at the next application startup.
+The deployed scheduler publishes its next check and heartbeat to `app_state`, so
+local and deployed super-admin pages show the same schedule. If the heartbeat
+is over 60 seconds old, the scheduler is shown as offline instead of displaying
+a countdown. The next check is measured after the previous check or sync
+completes; database errors can cause an attempt to be skipped.
+
+Exactly one backend process must run the scheduler: set
+`ZOHO_AUTOMATIC_SCHEDULER_ENABLED=true` on the single deployed Render process
+(as in `render.yaml`), and set it to `false` locally and on any other instances.
+It defaults to `true` to preserve existing deployments. This is a deployment
+constraint, not a distributed lock;
+enabling multiple scheduler processes can cause overlapping syncs and incorrect
+shared status. The setting controls only the scheduler, not cart expiry or
+manual syncs. Deploy this version before expecting the shared countdown locally.
+
 The hourly Zoho sync checks image document IDs for existing and new online products.
 Images with the same stored document ID are not downloaded again; new or changed
 images are compressed and stored with content-versioned URLs. If an image download
 fails, the previous image is retained and the next sync retries it. A full sync
 uses the same image check, while the single-product refresh forces a download.
 This relies on Zoho changing the image document ID when its image is replaced.
+
+Full sync also saves Zoho item group IDs and names to each product; new products
+and single-product refreshes save them too. Run `backend/sql/029_zoho_product_groups.sql`
+before deploying or running these syncs. Missing or invalid Zoho group fields
+cause an explicit sync error rather than overwriting stored group information.
+This does not change the website's existing Website Serial variant grouping.
 
 To run the same light sync once from the Render Shell, from the project root:
 

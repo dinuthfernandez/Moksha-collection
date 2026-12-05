@@ -250,7 +250,8 @@ async def startup_event():
             settings.zoho_organization_id,
         ]
     ):
-        asyncio.create_task(sync_loop())
+        if settings.zoho_automatic_scheduler_enabled:
+            asyncio.create_task(sync_loop())
         asyncio.create_task(cart_reservation_expiry_loop())
 
 

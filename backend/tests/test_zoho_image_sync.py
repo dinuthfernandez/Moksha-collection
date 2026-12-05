@@ -20,6 +20,8 @@ class ZohoImageSyncTests(unittest.TestCase):
             "sku": "SKU-1",
             "status": "active",
             "image_document_id": "image-1",
+            "group_id": "",
+            "group_name": "",
         }
         self.row = {
             "id": "row-1",
@@ -95,6 +97,25 @@ class ZohoImageSyncTests(unittest.TestCase):
         _, _, store, _ = self.run_light_sync([self.item], [self.row], client, light=False)
         client.download_item_image.assert_not_called()
         store.assert_not_called()
+
+    def test_full_sync_saves_and_clears_zoho_group_fields(self):
+        client = Mock()
+        item = {**self.item, "group_id": "group-1", "group_name": "Silk Saree"}
+        updates, _, _, _ = self.run_light_sync([item], [self.row], client, light=False)
+        self.assertEqual(updates[0][1]["zoho_group_id"], "group-1")
+        self.assertEqual(updates[0][1]["zoho_group_name"], "Silk Saree")
+        _, supabase, _, _ = self.run_light_sync([item], [], client)
+        inserted = supabase.table.return_value.insert.call_args.args[0][0]
+        self.assertEqual((inserted["zoho_group_id"], inserted["zoho_group_name"]), ("group-1", "Silk Saree"))
+        grouped_row = {**self.row, "zoho_group_id": "group-1", "zoho_group_name": "Silk Saree"}
+        updates, _, _, _ = self.run_light_sync([self.item], [grouped_row], client, light=False)
+        self.assertIsNone(updates[0][1]["zoho_group_id"])
+        self.assertIsNone(updates[0][1]["zoho_group_name"])
+
+    def test_missing_group_fields_fail_instead_of_clearing_existing_values(self):
+        item = {key: value for key, value in self.item.items() if key != "group_name"}
+        with self.assertRaisesRegex(ValueError, "missing group_name"):
+            self.run_light_sync([item], [self.row], Mock(), light=False)
 
     def test_existing_changed_image_is_downloaded_and_updated(self):
         item = {**self.item, "image_document_id": "image-2"}

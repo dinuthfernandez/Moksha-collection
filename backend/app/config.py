@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     zoho_refresh_token: str = ""
     zoho_organization_id: str = ""
     zoho_inventory_sync_interval_seconds: int = 3600
+    zoho_automatic_scheduler_enabled: bool = True
     zoho_offline_sale_webhook_secret: str = ""
     zoho_creator_owner: str = ""
     zoho_creator_app: str = ""

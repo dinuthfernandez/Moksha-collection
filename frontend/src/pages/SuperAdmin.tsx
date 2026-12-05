@@ -395,13 +395,80 @@ interface SyncStatus {
   logs: string[]
 }
 
+interface AutomaticSyncStatus {
+  enabled: boolean
+  next_check_at: string | null
+  checking: boolean
+  scheduler_online: boolean
+}
+
+function countdown(nextCheck: string, now: number) {
+  const seconds = Math.max(0, Math.ceil((Date.parse(nextCheck) - now) / 1000))
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 function ZohoSyncCard({ token, onDone }: { token: string | null; onDone: () => void }) {
   const [sync, setSync] = useState<SyncStatus | null>(null)
+  const [automatic, setAutomatic] = useState<AutomaticSyncStatus | null>(null)
+  const [automaticBusy, setAutomaticBusy] = useState(false)
+  const [automaticError, setAutomaticError] = useState('')
+  const [now, setNow] = useState(Date.now())
+  const automaticRequest = useRef(0)
+  const automaticLoading = useRef(false)
   const [logs, setLogs] = useState<string[]>([])
   const [error, setError] = useState('')
   const seen = useRef(0)
   const logBox = useRef<HTMLPreElement>(null)
   const wasRunning = useRef(false)
+
+  const loadAutomatic = useCallback(async () => {
+    if (automaticLoading.current) return
+    automaticLoading.current = true
+    const request = ++automaticRequest.current
+    try {
+      const result = await call<AutomaticSyncStatus>('/zoho-sync/automatic', token)
+      if (request !== automaticRequest.current) return
+      setNow(Date.now())
+      setAutomatic(result)
+      setAutomaticError('')
+    } catch (e) {
+      if (request !== automaticRequest.current) return
+      setAutomatic(null)
+      setAutomaticError((e as Error).message)
+    } finally {
+      automaticLoading.current = false
+    }
+  }, [token])
+
+  useEffect(() => {
+    if (automaticBusy || automaticError) return
+    loadAutomatic()
+    const id = setInterval(loadAutomatic, 5000)
+    return () => clearInterval(id)
+  }, [loadAutomatic, automaticBusy, automaticError])
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const toggleAutomatic = async () => {
+    if (automatic === null) return
+    ++automaticRequest.current
+    setAutomaticBusy(true)
+    setAutomaticError('')
+    try {
+      const result = await call<{ enabled: boolean }>('/zoho-sync/automatic', token, { enabled: !automatic.enabled })
+      setAutomatic((current) => current && { ...current, enabled: result.enabled })
+    } catch (e) {
+      setAutomatic(null)
+      setAutomaticError(`${(e as Error).message} Refresh the setting to check its current state.`)
+    } finally {
+      setAutomaticBusy(false)
+    }
+  }
 
   const poll = useCallback(async () => {
     try {
@@ -445,6 +512,29 @@ function ZohoSyncCard({ token, onDone }: { token: string | null; onDone: () => v
   return (
     <div className="sa-card sa-sync">
       <h2>Zoho → Supabase sync</h2>
+      <p className="sa-status" aria-live="polite">
+        Automatic sync: {automatic === null ? 'status unavailable' : automatic.enabled ? 'ON' : 'OFF'}
+      </p>
+      {automatic?.checking && (
+        <p className="sa-status">The shared automatic sync is checking or running. Wait for it to finish.</p>
+      )}
+      {automatic?.enabled && !automatic.checking && (
+        <p className="sa-status">
+          {!automatic.scheduler_online ? 'Shared sync scheduler is offline or not yet deployed.'
+            : automatic.next_check_at ? `Next automatic sync check in ${countdown(automatic.next_check_at, now)}`
+              : 'Waiting for the shared sync schedule.'}
+        </p>
+      )}
+      <div className="sa-row">
+        <button disabled={automatic === null || automaticBusy} onClick={toggleAutomatic}>
+          {automaticBusy ? 'Saving…' : automatic?.enabled ? 'Stop automatic sync' : 'Enable automatic sync'}
+        </button>
+        <button className="sa-ghost" disabled={automaticBusy} onClick={loadAutomatic}>Refresh automatic sync status</button>
+      </div>
+      <p className="sa-status" style={{ fontSize: 12 }}>
+        An already running sync may finish. Manual sync remains available. When enabled, the next automatic check may take up to an hour.
+      </p>
+      {automaticError && <p className="sa-error" role="alert">{automaticError}</p>}
       <p className="sa-status">
         {running ? `● Running (${sync?.elapsed_seconds ?? 0}s)` : sync?.status === 'done' ? '● Last run finished' : sync?.status === 'failed' ? '● Last run failed' : '● Idle'}
       </p>
@@ -457,7 +547,7 @@ function ZohoSyncCard({ token, onDone }: { token: string | null; onDone: () => v
       <div className="sa-row">
         <button className="sa-go" disabled={running} onClick={start}>{running ? 'Syncing…' : 'Run full sync now'}</button>
       </div>
-      <p className="sa-status" style={{ fontSize: 12 }}>Syncs names, descriptions, prices, stock, images, categories, colors and sizes.</p>
+      <p className="sa-status" style={{ fontSize: 12 }}>Syncs names, descriptions, prices, stock, images, categories, colors, sizes and Zoho product group ID and name.</p>
       <pre className="sa-sync-log" ref={logBox}>{logs.length ? logs.join('\n') : 'Live log will appear here when a sync runs.'}</pre>
     </div>
   )
