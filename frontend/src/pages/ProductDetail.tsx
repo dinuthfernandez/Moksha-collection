@@ -222,7 +222,7 @@ export default function ProductDetail() {
       ].filter((line): line is string => Boolean(line?.trim()))
     : []
 
-  // Variants are sibling products sharing the same Zoho "Website Serial" (same
+  // Variants are sibling products sharing the same Zoho product group name (same
   // design, different color/size). Each size/color combo is its own SKU, so
   // they are listed together as one "Sizes & Colors" picker.
   const variants = product.variants ?? []
@@ -232,6 +232,10 @@ export default function ProductDetail() {
         .slice()
         .sort((a, b) => (a.color ?? '').localeCompare(b.color ?? '') ||         sizeRank(a.size) - sizeRank(b.size) || kidsRank(a.kids_size) - kidsRank(b.kids_size))
             : [{ id: product.id, slug: product.slug, name: product.name, size: product.size, kids_size: product.kids_size, color: product.color, price: product.price, stock_quantity: product.stock_quantity, is_primary_variant: true } as ProductVariant]
+  const variantLabels = sortedVariants.map((variant) => formatVariant(variant) || variant.name)
+  const labelCounts = new Map<string, number>()
+  for (const label of variantLabels) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
+  const hasVariantAttributes = sortedVariants.some((variant) => Boolean(formatVariant(variant)))
 
   const goToVariant = (variant: ProductVariant) => {
     if (variant.slug === product.slug) return
@@ -291,12 +295,15 @@ export default function ProductDetail() {
             <div className="product-detail-variants">
               <div className="product-detail-variant-group">
                 <span className="product-detail-variant-label">
-                  Sizes &amp; Colors:{' '}
-                  <strong>{formatVariant(product)}</strong>
+                  {hasVariantAttributes ? 'Sizes & Colors' : 'Options'}:{' '}
+                  <strong>{formatVariant(product) || (hasVariants ? product.name : '')}</strong>
                 </span>
                 <div className="product-detail-variant-options">
-                  {sortedVariants.map((variant) => {
-                    const label = formatVariant(variant)
+                  {sortedVariants.map((variant, index) => {
+                    const baseLabel = variantLabels[index]
+                    const label = (labelCounts.get(baseLabel) ?? 0) > 1
+                      ? `${baseLabel} (${variant.zoho_sku || variant.product_code || `Option ${index + 1}`})`
+                      : baseLabel
                     return (
                       <button
                         key={variant.id}

@@ -30,11 +30,14 @@ class ZohoImageSyncTests(unittest.TestCase):
             "is_active": True,
             "image_url": "https://example.test/old.jpg",
             "image_source_id": "image-1",
+            "zoho_group_id": None,
+            "zoho_group_name": None,
+            "is_primary_variant": True,
             **zoho_inventory._light_record(self.item),
             **zoho_inventory._category_fields(self.item, {}),
         }
 
-    def run_light_sync(self, items, rows, client, light=True):
+    def run_light_sync(self, items, rows, client, light=True, partial=True):
         supabase = Mock()
         settings = SimpleNamespace(
             zoho_client_id="client",
@@ -47,13 +50,13 @@ class ZohoImageSyncTests(unittest.TestCase):
             patch.object(zoho_inventory, "get_settings", return_value=settings),
             patch.object(zoho_inventory, "ZohoInventoryClient", return_value=client),
             patch.object(zoho_inventory, "_load_products", return_value=rows),
-            patch.object(zoho_inventory, "_is_online_store_enabled", return_value=True),
+            patch.object(zoho_inventory, "_is_online_store_enabled", side_effect=lambda item: item.get("online", True)),
             patch.object(zoho_inventory, "_apply_updates") as updates,
             patch.object(zoho_inventory, "_sync_subcategories_to_categories"),
             patch.object(zoho_inventory, "invalidate_catalog") as invalidate,
             patch.object(zoho_inventory, "store_product_image", return_value="https://example.test/new.jpg") as store,
         ):
-            zoho_inventory._write_products_to_supabase(items, partial=True, light=light)
+            zoho_inventory._write_products_to_supabase(items, partial=partial, light=light)
             return updates.call_args.args[1], supabase, store, invalidate
 
     def test_existing_unchanged_image_is_not_downloaded_or_written(self):
@@ -85,12 +88,53 @@ class ZohoImageSyncTests(unittest.TestCase):
 
     def test_primary_variant_prefers_valid_hierarchy(self):
         records = [
-            {"website_serial": "same", "size": "S", "category_hierarchy_valid": False},
-            {"website_serial": "same", "size": "M", "category_hierarchy_valid": True},
+            {"zoho_group_name": "same", "size": "S", "category_hierarchy_valid": False},
+            {"zoho_group_name": "same", "size": "M", "category_hierarchy_valid": True},
         ]
         zoho_inventory._mark_primary_variants(records)
         self.assertFalse(records[0]["is_primary_variant"])
         self.assertTrue(records[1]["is_primary_variant"])
+
+    def test_primary_group_uses_name_not_group_id_or_website_serial(self):
+        records = [
+            {"zoho_group_name": "A", "zoho_group_id": "1", "website_serial": "x", "size": "S"},
+            {"zoho_group_name": "A", "zoho_group_id": "2", "website_serial": "y", "size": "M"},
+            {"zoho_group_name": "B", "zoho_group_id": "1", "website_serial": "x", "size": "S"},
+            {"zoho_group_name": None, "website_serial": "x"},
+            {"zoho_group_name": None, "website_serial": "x"},
+        ]
+        zoho_inventory._mark_primary_variants(records)
+        self.assertEqual([r["is_primary_variant"] for r in records], [True, False, True, True, True])
+
+    def test_light_sync_regroups_renamed_and_removed_group_members(self):
+        items = [
+            {**self.item, "item_id": "a", "group_id": "b", "group_name": "B"},
+            {**self.item, "item_id": "b", "group_id": "a", "group_name": "A"},
+            {**self.item, "item_id": "c", "group_id": "b", "group_name": "B"},
+        ]
+        rows = [
+            {**self.row, "id": "a", "zoho_item_id": "a", "zoho_group_id": "a", "zoho_group_name": "A", "size": "S"},
+            {**self.row, "id": "b", "zoho_item_id": "b", "zoho_group_id": "a", "zoho_group_name": "A", "size": "M", "is_primary_variant": False},
+            {**self.row, "id": "c", "zoho_item_id": "c", "zoho_group_id": "b", "zoho_group_name": "B", "size": "M"},
+        ]
+        updates, _, _, _ = self.run_light_sync(items, rows, Mock())
+        changes = dict(updates)
+        self.assertEqual(changes["a"]["zoho_group_name"], "B")
+        self.assertTrue(changes["b"]["is_primary_variant"])
+        self.assertFalse(changes["c"]["is_primary_variant"])
+
+        items[0] = {**items[0], "online": False}
+        rows[0] = {**rows[0], "zoho_group_id": "b", "zoho_group_name": "B"}
+        rows[1] = {**rows[1], "is_primary_variant": True}
+        rows[2] = {**rows[2], "is_primary_variant": False}
+        updates, supabase, _, _ = self.run_light_sync(items, rows, Mock(), partial=False)
+        self.assertTrue(dict(updates)["c"]["is_primary_variant"])
+        supabase.table.return_value.update.assert_called_with({"is_active": False})
+
+    def test_light_sync_promotes_ungrouped_item_hidden_by_old_serial(self):
+        row = {**self.row, "is_primary_variant": False, "website_serial": "old"}
+        updates, _, _, _ = self.run_light_sync([self.item], [row], Mock())
+        self.assertTrue(dict(updates)["row-1"]["is_primary_variant"])
 
     def test_full_sync_also_skips_unchanged_image(self):
         client = Mock()
@@ -116,6 +160,31 @@ class ZohoImageSyncTests(unittest.TestCase):
         item = {key: value for key, value in self.item.items() if key != "group_name"}
         with self.assertRaisesRegex(ValueError, "missing group_name"):
             self.run_light_sync([item], [self.row], Mock(), light=False)
+
+    def test_single_refresh_reranks_old_and_new_groups(self):
+        row = {**self.row, "zoho_group_name": "A", "is_primary_variant": True}
+        old_sibling = {**self.row, "id": "old", "zoho_group_name": "A", "size": "M", "is_primary_variant": False}
+        new_sibling = {**self.row, "id": "new", "zoho_group_name": "B", "size": "M", "is_primary_variant": True}
+        client = Mock()
+        client.fetch_item.return_value = {**self.item, "group_id": "b", "group_name": "B", "cf_size": "S"}
+        client.download_item_image.return_value = None
+        supabase = Mock()
+        supabase.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [row]
+        settings = SimpleNamespace(zoho_client_id="client", zoho_client_secret="secret", zoho_refresh_token="token", zoho_organization_id="org")
+        with (
+            patch.object(zoho_inventory, "get_supabase", return_value=supabase),
+            patch.object(zoho_inventory, "get_settings", return_value=settings),
+            patch.object(zoho_inventory, "ZohoInventoryClient", return_value=client),
+            patch.object(zoho_inventory, "_fetch_group_descriptions", return_value={}),
+            patch.object(zoho_inventory, "_is_online_store_enabled", return_value=True),
+            patch.object(zoho_inventory, "load_product_group_members", side_effect=lambda db, name: [old_sibling] if name == "A" else [new_sibling]),
+            patch.object(zoho_inventory, "_apply_updates") as updates,
+            patch.object(zoho_inventory, "invalidate_catalog"),
+        ):
+            zoho_inventory.refresh_product_from_zoho("SKU-1")
+        changes = dict(updates.call_args.args[1])
+        self.assertTrue(changes["old"]["is_primary_variant"])
+        self.assertFalse(changes["new"]["is_primary_variant"])
 
     def test_existing_changed_image_is_downloaded_and_updated(self):
         item = {**self.item, "image_document_id": "image-2"}

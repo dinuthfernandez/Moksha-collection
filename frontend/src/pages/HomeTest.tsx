@@ -10,16 +10,18 @@ const houses = [
   {
     id: 'clothing',
     title: 'Dresses',
+    heading: 'Sartorial Grace: Effortless Elegance',
+    button: 'Shop Silhouettes',
     logo: '/assets/logo/logo.png',
     brand: 'Moksha',
-    description: 'Easy, elegant Indian dress for every day and every occasion, for women and girls.',
+    description: 'Versatile Indian dresses and silhouettes for women and girls—crafted for quiet everyday moments and grand celebrations alike.',
     links: [
       ['Kurtis and tops', '/clothing/kurti'],
       ['Kaftans', '/clothing/kaftan'],
       ['Co-ord sets', '/clothing/co-ord-set'],
       ['Girls', '/clothing'],
     ],
-    housePhoto: '/assets/category-tiles/home-clothing-new.png',
+    housePhoto: '/assets/category-tiles/home-aira-full.jpeg',
     housePhotoAlt: 'Women wearing dresses from Moksha',
     arrivalTitle: 'Made for every day',
     arrivalDescription: "Kurtis, kaftans, sets and girls’ wear",
@@ -27,9 +29,11 @@ const houses = [
   {
     id: 'accessories',
     title: 'Accessories',
+    heading: 'Azhaku: The Complete Art of Adornment',
+    button: 'Explore Adornments',
     logo: '/assets/logo/azhak-logo.png',
     brand: 'Azhaku',
-    description: 'Azhaku means beauty. Earrings, bangles and nettichutti chosen to finish the look.',
+    description: 'Meaning ‘beauty’ in its purest form. Discover our full jewelry collection—from statement pieces down to delicate hairpins and safety pins, thoughtfully chosen to perfect every look.',
     links: [
       ['Earrings', '/accessories/earrings'],
       ['Bangles', '/accessories/bangles'],
@@ -44,16 +48,18 @@ const houses = [
   {
     id: 'saree',
     title: 'Sarees',
+    heading: 'The Saree Vault: A Legacy Woven in Silk & Grace',
+    button: 'Discover the Drape',
     logo: '/assets/logo/saree.png',
     brand: 'Pallu & Pleats',
-    description: 'Celebrating our heritage saree culture, from daily handloom cottons to Kanjeevaram silk.',
+    description: 'Celebrating India’s rich textile heritage—from breathable daily handloom cottons to heirloom Kanjeevaram silks.',
     links: [
       ['Traditional & Heritage Silk Sarees', '/saree/traditional-heritage-silk-sarees'],
       ['Set Saree', '/saree/set-saree'],
       ['Georgette', '/saree/georgette'],
       ['Mul Cotton', '/saree/mul-cotton'],
     ],
-    housePhoto: '/assets/category-tiles/home-sarees-new.jpeg',
+    housePhoto: '/assets/category-tiles/home-pallu-full.jpeg',
     housePhotoAlt: 'Woman wearing a blue and green saree',
     arrivalTitle: 'The art of drapery',
     arrivalDescription: 'Traditional and modern sarees',
@@ -61,8 +67,8 @@ const houses = [
 ] as const
 
 const offers = [
-  { key: 'under_5', title: 'Under 5 BHD', kicker: 'Small price, big style', description: 'Easy, wearable finds that fit any budget.', anchor: 'modern-under5-title', label: 'UNDER 5 BHD', icon: Tag },
-  { key: 'clearance', title: 'Clearance Sale', kicker: 'Final prices', description: 'Last pieces, marked down for good. Once they are gone, they are gone.', anchor: 'modern-clearance-title', label: 'CLEARANCE SALE', icon: Timer },
+  { key: 'under_5', title: 'EVERYTHING UNDER 5 BHD', kicker: 'LUXE LOOKS. TINY PRICES.', description: 'Refresh your daily aesthetic for way less. High-end style made ridiculously easy.', anchor: 'modern-under5-title', label: 'UNDER 5 BHD', icon: Tag },
+  { key: 'clearance', title: 'FINAL CLEARANCE MARKDOWNS', kicker: 'LAST CHANCE TO STEAL', description: 'Claim your favorites before they vanish into history. Zero restocks once sold out!', anchor: 'modern-clearance-title', label: 'CLEARANCE SALE', icon: Timer },
   { key: 'discounts', title: 'Discounts', kicker: 'For a limited time', description: 'Special offers running right now. See the saving on every piece.', anchor: 'modern-discounts-title', label: 'DISCOUNT', icon: Sparkles },
 ] as const
 
@@ -105,10 +111,10 @@ export default function HomeTest() {
       <div className="test-home-wrap">
         <section className="test-hero" aria-labelledby="test-hero-title">
           <div className="test-hero-inner">
-            <h1 id="test-hero-title">Three houses. One heritage.<br />Delivered to your door.</h1>
-            <p>Dresses, sarees and jewellery from India, chosen in<br className="test-desktop-break" /> Bahrain for women across the Gulf and beyond.</p>
+            <h1 id="test-hero-title">Three Legendary Houses. One Unrivaled Heritage.<br />Delivered directly to your door.</h1>
+            <p>India’s finest sartorial treasures—hand-picked in Bahrain for the discerning women of the Gulf and beyond.</p>
             <div className="test-hero-actions">
-              <a className="test-button" href="#test-houses">Explore the houses</a>
+              <a className="test-button" href="#test-houses">Explore the Collection</a>
               <a className="test-text-link" href={whatsapp} target="_blank" rel="noreferrer">Book a styling chat</a>
             </div>
           </div>
@@ -124,10 +130,10 @@ export default function HomeTest() {
                 <div className="test-house-logo">
                   <CategoryLogo house={house} />
                 </div>
-                <h2>{house.title}</h2>
+                <h2>{house.heading}</h2>
                 <p>{house.description}</p>
                 <ul>{house.links.map(([label, url]) => <li key={label}><Link to={url}>{label}</Link></li>)}</ul>
-                <Link className="test-button" to={`/${house.id}`}>Shop {house.id === 'clothing' ? 'Aira' : house.brand}</Link>
+                <Link className="test-button" to={`/${house.id}`}>{house.button}</Link>
               </div>
             </article>
           ))}

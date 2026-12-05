@@ -31,7 +31,7 @@
 
 .test-hero { padding: 16px; background: linear-gradient(90deg, rgba(14, 6, 18, .92) 0%, rgba(14, 6, 18, .75) 35%, transparent 70%), url('/assets/category-tiles/home-banner-launch.png') center / cover no-repeat #0e0a14; color: #fff9f3; border: 1px solid var(--test-line); }
 .test-hero-inner { min-height: 412px; padding: 36px 26px 26px; border: 1px solid var(--test-line); display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; }
-.test-hero h1 { font-size: clamp(36px, 4.7vw, 64px); line-height: 1.08; letter-spacing: -.025em; margin: 14px 0 18px; }
+.test-hero h1 { max-width: 700px; font-size: clamp(36px, 3.8vw, 50px); line-height: 1.08; letter-spacing: -.025em; margin: 14px 0 18px; }
 .test-hero-inner > p:not(.test-photo-note) { font-size: 15px; color: #eee5e9; max-width: 470px; }
 .test-hero-actions { display: flex; gap: 16px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
 
@@ -41,6 +41,8 @@
 .test-house-photo { min-width: 0; margin: clamp(32px, 6vw, 96px); background: var(--test-panel); position: relative; border-radius: var(--test-radius); overflow: hidden; }
 .test-house-photo > .test-photo-note { position: absolute; bottom: 14px; left: 14px; }
 .test-house-photo img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover; }
+.test-house--clothing .test-house-photo, .test-house--saree .test-house-photo { align-self: center; min-height: 0; }
+.test-house--clothing .test-house-photo img, .test-house--saree .test-house-photo img { display: block; position: static; height: auto; }
 .test-house--accessories .test-house-photo { grid-column: 2; grid-row: 1; }
 .test-house-content { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: clamp(30px, 4.2vw, 54px); }
 .test-house-logo { width: 100%; height: 128px; display: grid; place-items: center; margin-bottom: 20px; }

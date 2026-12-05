@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from app.routers import products
 from app.services.product_visibility import is_storefront_product
+from app.services.zoho_inventory import load_product_group_members
 
 
 class ProductQuery:
@@ -60,7 +61,8 @@ class ProductSearchGroupingTests(unittest.TestCase):
                     "id": f"{design}-{variant}",
                     "slug": f"{design}-{variant}",
                     "name": "3 piece set",
-                    "website_serial": f"design-{design}",
+                    "zoho_group_name": f"design-{design}",
+                    "website_serial": f"serial-{variant}",
                     "is_active": True,
                     "is_primary_variant": variant == 0,
                     "stock_quantity": 0 if design == 25 else 1,
@@ -68,9 +70,9 @@ class ProductSearchGroupingTests(unittest.TestCase):
                     "zoho_sku": "special-sku" if design == 0 and variant == 3 else None,
                 })
         self.rows.extend([
-            {"id": "single-a", "slug": "single-a", "name": "3 piece set", "website_serial": None, "is_active": True, "is_primary_variant": True, "stock_quantity": 1, "price": 5},
-            {"id": "single-b", "slug": "single-b", "name": "3 piece set", "website_serial": "", "is_active": True, "is_primary_variant": True, "stock_quantity": 1, "price": 5},
-            {"id": "out-of-stock-duplicate", "slug": "out-of-stock-duplicate", "name": "3 piece set", "website_serial": "design-0", "is_active": True, "is_primary_variant": False, "stock_quantity": 0, "price": 5},
+            {"id": "single-a", "slug": "single-a", "name": "3 piece set", "zoho_group_name": None, "website_serial": "same", "is_active": True, "is_primary_variant": True, "stock_quantity": 1, "price": 5},
+            {"id": "single-b", "slug": "single-b", "name": "3 piece set", "zoho_group_name": "", "website_serial": "same", "is_active": True, "is_primary_variant": True, "stock_quantity": 1, "price": 5},
+            {"id": "out-of-stock-duplicate", "slug": "out-of-stock-duplicate", "name": "3 piece set", "zoho_group_name": "design-0", "website_serial": "different", "is_active": True, "is_primary_variant": False, "stock_quantity": 0, "price": 5},
         ])
         database = SimpleNamespace(table=lambda name: ProductQuery(self.rows))
         db_patch = patch.object(products, "get_supabase", return_value=database)
@@ -93,14 +95,27 @@ class ProductSearchGroupingTests(unittest.TestCase):
         self.assertEqual((first.total, first.total_pages, len(first.items)), (28, 2, 24))
         self.assertEqual((second.total, second.total_pages, len(second.items)), (28, 2, 4))
         items = first.items + second.items
-        keys = [("serial", item.website_serial) if item.website_serial else ("id", item.id) for item in items]
+        keys = [("group", item.zoho_group_name) if item.zoho_group_name else ("id", item.id) for item in items]
         self.assertEqual(len(keys), len(set(keys)))
-        self.assertEqual(items[-1].website_serial, "design-25")
+        self.assertEqual(items[-1].zoho_group_name, "design-25")
 
     def test_matching_non_primary_sku_still_finds_design(self):
         result = self.search("special-sku")
         self.assertEqual(result.total, 1)
         self.assertEqual(result.items[0].id, "0-3")
+
+    def test_group_lookup_fetches_all_pages_and_excludes_other_names(self):
+        rows = [
+            {"id": str(i), "zoho_group_name": "Silk, blue", "is_active": True}
+            for i in range(1001)
+        ] + [
+            {"id": "other", "zoho_group_name": "Silk", "is_active": True},
+            {"id": "inactive", "zoho_group_name": "Silk, blue", "is_active": False},
+        ]
+        database = SimpleNamespace(table=lambda name: ProductQuery(rows))
+        members = load_product_group_members(database, "Silk, blue")
+        self.assertEqual(len(members), 1001)
+        self.assertFalse(any(row["id"] in {"other", "inactive"} for row in members))
 
     def test_price_filter_uses_matching_variant(self):
         result = self.search("3 piece set", min_price=7)
@@ -122,10 +137,10 @@ class ProductSearchGroupingTests(unittest.TestCase):
 
     def test_sub_subcategory_filter_groups_matching_nonprimary_variants_and_hides_invalid(self):
         self.rows = [
-            {"id": "a", "slug": "a", "name": "Pant", "website_serial": "one", "category_slug": "clothing",
+            {"id": "a", "slug": "a", "name": "Pant", "zoho_group_name": "one", "category_slug": "clothing",
              "subcategory_slug": "pant", "sub_subcategory_slug": "flower", "is_active": True,
              "is_primary_variant": False, "category_hierarchy_valid": True, "stock_quantity": 1, "price": 5},
-            {"id": "b", "slug": "b", "name": "Pant", "website_serial": "one", "category_slug": "clothing",
+            {"id": "b", "slug": "b", "name": "Pant", "zoho_group_name": "one", "category_slug": "clothing",
              "subcategory_slug": "pant", "sub_subcategory_slug": "flower", "is_active": True,
              "is_primary_variant": True, "category_hierarchy_valid": True, "stock_quantity": 0, "price": 5},
             {"id": "invalid", "slug": "invalid", "name": "Pant", "category_slug": "clothing",
@@ -155,10 +170,10 @@ class ProductSearchGroupingTests(unittest.TestCase):
 
     def test_all_in_subcategory_includes_nonprimary_variant_from_that_subcategory(self):
         self.rows = [
-            {"id": "primary", "slug": "primary", "name": "Set", "website_serial": "one",
+            {"id": "primary", "slug": "primary", "name": "Set", "zoho_group_name": "one",
              "category_slug": "clothing", "subcategory_slug": "top", "is_active": True,
              "is_primary_variant": True, "stock_quantity": 1, "price": 5},
-            {"id": "pant", "slug": "pant", "name": "Pant", "website_serial": "one",
+            {"id": "pant", "slug": "pant", "name": "Pant", "zoho_group_name": "one",
              "category_slug": "clothing", "subcategory_slug": "pant", "sub_subcategory_slug": "flower",
              "is_active": True, "is_primary_variant": False, "stock_quantity": 1, "price": 5},
         ]

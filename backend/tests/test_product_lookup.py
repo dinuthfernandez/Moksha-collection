@@ -55,6 +55,27 @@ class ProductLookupTests(unittest.TestCase):
                 with self.subTest(sku=sku, path=path):
                     self.assertEqual(self.client.get(path).status_code, 404)
 
+    def test_variants_are_loaded_by_group_name_not_website_serial(self):
+        self.query.limit.return_value.execute.return_value.data = [
+            {**self.record, "zoho_group_name": "Silk, blue", "website_serial": "old-serial"}
+        ]
+        siblings = [
+            self.record,
+            {**self.record, "id": "other", "slug": "other", "name": "Other size"},
+        ]
+        with patch.object(products, "load_product_group_members", return_value=siblings) as load:
+            response = self.client.get("/api/products/test-dress")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.json()["variants"]], [self.record["id"], "other"])
+        load.assert_called_once_with(self.db, "Silk, blue")
+
+    def test_no_group_name_does_not_use_website_serial(self):
+        self.query.limit.return_value.execute.return_value.data = [{**self.record, "website_serial": "old-serial"}]
+        with patch.object(products, "load_product_group_members") as load:
+            response = self.client.get("/api/products/test-dress")
+        self.assertEqual(response.json()["variants"], [])
+        load.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -41,8 +41,8 @@ Vite dev server runs on http://localhost:5173 and proxies `/api` to the
 backend on port 8000.
 
 ### Product search
-Search groups matching products with the same non-empty Website Serial into
-one design card before calculating totals and pages. Products without a serial
+Search groups matching products with the same non-empty Zoho product group name into
+one design card before calculating totals and pages. Products without a group name
 remain separate. Searches can still find a particular variant by its colour,
 name or SKU; the card links to a matching variant, where the other variants
 are available on the product page.
@@ -129,11 +129,15 @@ fails, the previous image is retained and the next sync retries it. A full sync
 uses the same image check, while the single-product refresh forces a download.
 This relies on Zoho changing the image document ID when its image is replaced.
 
-Full sync also saves Zoho item group IDs and names to each product; new products
-and single-product refreshes save them too. Run `backend/sql/029_zoho_product_groups.sql`
-before deploying or running these syncs. Missing or invalid Zoho group fields
-cause an explicit sync error rather than overwriting stored group information.
-This does not change the website's existing Website Serial variant grouping.
+Zoho sync saves item group IDs and names to each product. Variant grouping uses
+the exact non-empty group name, not Website Serial or group ID; items without a
+group name stay separate. Full and hourly syncs update group names and recalculate
+primary variants. Run `backend/sql/029_zoho_product_groups.sql` before deploying
+or running these syncs. After deploying, run a sync before opening the catalog so
+existing products' group names and primary variants are recalculated. Missing or
+invalid Zoho group fields cause an explicit sync error rather than overwriting
+stored group information.
+Run `backend/sql/030_zoho_group_name_index.sql` to index the group-name lookups.
 
 To run the same light sync once from the Render Shell, from the project root:
 

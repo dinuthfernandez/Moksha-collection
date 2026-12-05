@@ -680,7 +680,7 @@ def _extract_website_serial(item: dict[str, Any]) -> str | None:
 
 
 # Smallest-to-largest rank used to pick the single "primary" listing card out of a
-# group of same-design (same website_serial) variants. Unknown/kids sizes sort last
+# group of same-design (same Zoho group name) variants. Unknown/kids sizes sort last
 # within their own bucket so they never accidentally outrank a recognized adult size.
 _SIZE_RANK = {
     "xs": 0,
@@ -710,17 +710,17 @@ def _size_sort_key(size: str | None) -> tuple[int, int, str]:
 
 def _mark_primary_variants(records: list[dict[str, Any]]) -> None:
     """Mutates `records` in place, setting is_primary_variant so that exactly one
-    row per non-empty website_serial group is the primary (smallest size, then
-    color name, then SKU, as tie-breakers). Rows without a website_serial are
+    row per non-empty Zoho group name is the primary (smallest size, then
+    color name, then SKU, as tie-breakers). Rows without a group name are
     always their own primary (singleton)."""
     groups: dict[str, list[dict[str, Any]]] = {}
     for record in records:
         record["is_primary_variant"] = True
-        serial = record.get("website_serial")
-        if serial not in (None, ""):
-            groups.setdefault(serial, []).append(record)
+        name = record.get("zoho_group_name")
+        if name not in (None, ""):
+            groups.setdefault(name, []).append(record)
 
-    for serial, group in groups.items():
+    for group in groups.values():
         if len(group) < 2:
             continue
         group.sort(
@@ -1093,6 +1093,20 @@ def _load_products(supabase: Any, columns: str = "*") -> list[dict[str, Any]]:
         offset += page_size
 
 
+def load_product_group_members(supabase: Any, group_name: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        batch = (
+            supabase.table("products").select("*").eq("zoho_group_name", group_name)
+            .eq("is_active", True).order("id").range(offset, offset + 999).execute().data or []
+        )
+        rows.extend(batch)
+        if len(batch) < 1000:
+            return rows
+        offset += len(batch)
+
+
 def _light_record(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": _extract_name(item),
@@ -1176,7 +1190,7 @@ def _primary_variant_updates(
     stubs = [
         {
             "id": row["id"],
-            "website_serial": row.get("website_serial"),
+            "zoho_group_name": row.get("zoho_group_name"),
             "size": row.get("size"),
             "color": row.get("color"),
             "zoho_sku": row.get("zoho_sku"),
@@ -1184,7 +1198,7 @@ def _primary_variant_updates(
             "_was": row.get("is_primary_variant"),
         }
         for row in rows
-        if row.get("is_active") and row.get("website_serial")
+        if row.get("is_active")
     ]
     _mark_primary_variants(stubs + new_records)
     return [
@@ -1242,7 +1256,7 @@ def _write_products_to_supabase(items: list[dict[str, Any]], partial: bool = Fal
 
     for item in online_items:
         item_id = _extract_item_id(item)
-        if item_id and (not light or item_id not in existing_map):
+        if item_id:
             _zoho_group_fields(item)
 
     # The light sync leaves existing products' descriptions alone; only new products and full syncs read them.
@@ -1275,6 +1289,7 @@ def _write_products_to_supabase(items: list[dict[str, Any]], partial: bool = Fal
         if row is not None and light:
             record = {
                 **_light_record(item),
+                **_zoho_group_fields(item),
                 **_category_fields(item, subcategories_seen),
                 **_resolve_product_image(client, item, item_id, row),
             }
@@ -1310,25 +1325,10 @@ def _write_products_to_supabase(items: list[dict[str, Any]], partial: bool = Fal
         else:
             existing_records.append((row, record))
 
-    if not light:
-        _mark_primary_variants([record for _, record in existing_records] + new_records)
-        for row, record in existing_records:
-            changed = _changed_fields(row, record)
-            if changed:
-                updates.append((row["id"], {**changed, "last_synced_at": now}))
-    elif new_records or any("category_hierarchy_valid" in fields or fields.get("is_active") for _, fields in updates):
-        changes_by_id = dict(updates)
-        current_rows = [{**row, **changes_by_id.get(row["id"], {})} for row in existing_rows]
-        updates.extend(_primary_variant_updates(current_rows, new_records))
-
-    _report(82, f"Writing to Supabase: {len(updates)} updates, {len(new_records)} new products")
-    _apply_updates(supabase, updates)
-    for start in range(0, len(new_records), 100):
-        batch = new_records[start : start + 100]
-        _with_retry(lambda: supabase.table("products").insert(batch).execute())
-
-    if not light or new_records or category_changed:
-        _sync_subcategories_to_categories(supabase, subcategories_seen)
+    for row, record in existing_records:
+        changed = _changed_fields(row, record)
+        if changed:
+            updates.append((row["id"], {**changed, "last_synced_at": now}))
 
     # Keep Zoho items that are still present but not online; physically remove confirmed-deleted items.
     disabled_item_ids = [
@@ -1359,6 +1359,27 @@ def _write_products_to_supabase(items: list[dict[str, Any]], partial: bool = Fal
         )
         disabled_item_ids = [i for i in disabled_item_ids if i in unticked_ids]
         deleted_item_ids = []
+
+    changes_by_id = dict(updates)
+    removed_ids = set(disabled_item_ids) | set(deleted_item_ids)
+    current_rows = [
+        {**row, **changes_by_id.get(row["id"], {}), "is_active": False}
+        if row.get("zoho_item_id") in removed_ids
+        else {**row, **changes_by_id.get(row["id"], {})}
+        for row in existing_rows
+    ]
+    for row_id, fields in _primary_variant_updates(current_rows, new_records):
+        changes_by_id.setdefault(row_id, {}).update(fields)
+    updates = list(changes_by_id.items())
+
+    _report(82, f"Writing to Supabase: {len(updates)} updates, {len(new_records)} new products")
+    _apply_updates(supabase, updates)
+    for start in range(0, len(new_records), 100):
+        batch = new_records[start : start + 100]
+        _with_retry(lambda: supabase.table("products").insert(batch).execute())
+
+    if not light or new_records or category_changed:
+        _sync_subcategories_to_categories(supabase, subcategories_seen)
 
     for start in range(0, len(disabled_item_ids), 100):
         item_id_batch = disabled_item_ids[start : start + 100]
@@ -1436,14 +1457,16 @@ def refresh_product_from_zoho(sku: str) -> dict[str, Any]:
         record.pop("is_clearance", None)
     record["is_active"] = _is_online_store_enabled(item)
 
-    old_serial = row.get("website_serial")
-    serials = {s for s in (old_serial, record.get("website_serial")) if s}
-    sibling_rows = (
-        supabase.table("products").select("*").in_("website_serial", list(serials)).neq("id", row["id"]).execute().data or []
-        if serials
-        else []
-    )
-    group = [dict(r) for r in sibling_rows if r.get("is_active")] + [record]
+    old_group = row.get("zoho_group_name")
+    groups = {name for name in (old_group, record.get("zoho_group_name")) if name}
+    sibling_rows = [
+        sibling for name in groups for sibling in load_product_group_members(supabase, name)
+        if sibling["id"] != row["id"]
+    ]
+    record["is_primary_variant"] = True
+    group = [dict(r) for r in sibling_rows if r.get("is_active")]
+    if record["is_active"]:
+        group.append(record)
     _mark_primary_variants(group)
 
     changed = _changed_fields(row, record)

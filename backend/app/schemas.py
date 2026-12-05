@@ -42,6 +42,8 @@ class ProductOut(BaseModel):
     sub_subcategory_name: Optional[str] = None
     sub_subcategory_slug: Optional[str] = None
     website_serial: Optional[str] = None
+    zoho_group_id: Optional[str] = None
+    zoho_group_name: Optional[str] = None
     color: Optional[str] = None
     size: Optional[str] = None
     kids_size: Optional[str] = None
@@ -76,7 +78,7 @@ class ProductOut(BaseModel):
 
 
 class ProductVariantOut(BaseModel):
-    """A sibling product sharing the same website_serial (same design, different
+    """A sibling product sharing the same Zoho group name (same design, different
     color/size) — used by the storefront's variant switcher on the product page."""
 
     id: str
@@ -90,6 +92,7 @@ class ProductVariantOut(BaseModel):
     stock_quantity: int = 0
     is_primary_variant: bool = True
     product_code: Optional[str] = None
+    zoho_sku: Optional[str] = None
 
 
 ProductOut.model_rebuild()

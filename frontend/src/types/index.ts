@@ -22,6 +22,8 @@ export interface Product {
   subcategory_name?: string | null
   subcategory_slug?: string | null
   website_serial?: string | null
+  zoho_group_id?: string | null
+  zoho_group_name?: string | null
   color?: string | null
   size?: string | null
   kids_size?: string | null
@@ -67,6 +69,7 @@ export interface ProductVariant {
   stock_quantity: number
   is_primary_variant: boolean
   product_code?: string | null
+  zoho_sku?: string | null
 }
 
 export interface ProductReview {

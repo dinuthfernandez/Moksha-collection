@@ -60,8 +60,8 @@ function ClothingHero() {
         <div className="clothing-hero-logo">
           <img src="/assets/logo/aira-black.png" alt="Aira by Moksha Collections" />
         </div>
-        <h1>Wear Your <span>Confidence.</span></h1>
-        <p>Moksha Collections curates considered silhouettes — refined tailoring, fluid drapes, and colour stories made for the way you actually live.</p>
+        <h1>Your Everyday <span>Elegance</span></h1>
+        <p>Effortless kurtis, flowing kaftans, stylish co-ords sets, and adorable wear for little girls.</p>
         <a href="#modern-catalog-title" className="btn btn-primary">Shop now</a>
       </div>
     </section>
@@ -71,13 +71,13 @@ function ClothingHero() {
 const LOGO_HERO: Record<'accessories' | 'saree', { eyebrow: string; title: string; subtitle: string }> = {
   saree: {
     eyebrow: 'Timeless Drapes',
-    title: 'Drape Yourself in Elegance',
-    subtitle: 'Sarees and saree sets for weddings, festivals and every celebration in between.',
+    title: 'Draped to Perfection',
+    subtitle: 'A curated collection of classic and modern sarees that make a statement.',
   },
   accessories: {
     eyebrow: 'The Finishing Touch',
-    title: 'Details That Make the Look',
-    subtitle: 'Jewellery, bangles and accessories chosen to complete every outfit.',
+    title: 'The Finishing Touches',
+    subtitle: 'Dazzling earrings, stacked bangles, exquisite nettichuttis, hair accessories and everyday essentials',
   },
 }
 

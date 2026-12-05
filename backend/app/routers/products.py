@@ -12,7 +12,7 @@ from ..schemas import ProductListOut, ProductOut, ProductStockAdjustIn
 from ..services.cache import cached, invalidate_catalog
 from ..services.discounts import apply_discount
 from ..services.product_visibility import filter_storefront_products, is_storefront_product
-from ..services.zoho_inventory import ZohoInventoryClient
+from ..services.zoho_inventory import ZohoInventoryClient, load_product_group_members
 from ..config import get_settings
 
 router = APIRouter(prefix="/products", tags=["products"])
@@ -219,8 +219,8 @@ def list_products(
                     if not rows:
                         break
                     for row in rows:
-                        serial = row.get("website_serial")
-                        key = ("serial", serial) if serial else ("id", row["id"])
+                        group_name = row.get("zoho_group_name")
+                        key = ("group", group_name) if group_name else ("id", row["id"])
                         if key in seen:
                             continue
                         seen.add(key)
@@ -257,16 +257,10 @@ def _get_product(field: str, value: str):
             raise HTTPException(status_code=404, detail="Product not found")
         product = dict(result.data[0])
 
-        website_serial = product.get("website_serial")
-        if website_serial:
-            siblings = (
-                supabase.table("products")
-                .select("*")
-                .eq("website_serial", website_serial)
-                .eq("is_active", True)
-                .execute()
-            )
-            product["variants"] = [row for row in (siblings.data or []) if row.get("category_hierarchy_valid", True) and is_storefront_product(row.get("zoho_sku"))]
+        group_name = product.get("zoho_group_name")
+        if group_name:
+            siblings = load_product_group_members(supabase, group_name)
+            product["variants"] = [row for row in siblings if row.get("category_hierarchy_valid", True) and is_storefront_product(row.get("zoho_sku"))]
         else:
             product["variants"] = []
         return product
