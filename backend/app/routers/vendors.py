@@ -1,0 +1,347 @@
+import base64
+import binascii
+import io
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel, Field, field_validator
+
+from ..database import get_supabase
+from ..config import get_settings
+from ..deps import get_current_admin, get_current_vendor
+from ..security import create_vendor_token, hash_password, verify_password
+from ..services.product_images import compress_image
+
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["vendors"])
+Category = Literal["clothing", "accessories", "saree"]
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_REQUEST_IMAGE_BYTES = 25 * 1024 * 1024
+
+
+class VendorCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=40)
+    password: str = Field(min_length=12, max_length=72)
+    store_name: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=1, max_length=2000)
+    logo: str = Field(max_length=7_000_100)
+    categories: list[Category] = Field(min_length=1, max_length=3)
+
+    @field_validator("username")
+    @classmethod
+    def valid_username(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not re.fullmatch(r"[a-z0-9._-]{3,40}", value):
+            raise ValueError("Use 3–40 letters, numbers, dots, underscores or hyphens")
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def valid_password(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must be at most 72 bytes")
+        return value
+
+    @field_validator("store_name", "description")
+    @classmethod
+    def nonempty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field is required")
+        return value.strip()
+
+
+class VendorLogin(BaseModel):
+    username: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=72)
+
+
+class ProductVariant(BaseModel):
+    color: str = Field(max_length=100)
+    size: str = Field(max_length=100)
+    quantity: int = Field(ge=0, le=1_000_000)
+    sku: str = Field(default="", max_length=100)
+    image: str = Field(min_length=1, max_length=7_000_100)
+
+
+class ProductRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=5000)
+    category: Category
+    material: str = Field(min_length=1, max_length=200)
+    cost_price: Decimal = Field(ge=0, max_digits=10, decimal_places=3)
+    selling_price: Decimal = Field(ge=0, max_digits=10, decimal_places=3)
+    variants: list[ProductVariant] = Field(min_length=1, max_length=100)
+
+    @field_validator("name", "description", "material")
+    @classmethod
+    def nonempty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field is required")
+        return value.strip()
+
+
+class StoreVisit(BaseModel):
+    session_id: UUID
+
+
+class ProductReview(BaseModel):
+    decision: Literal["approved", "rejected"]
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def trim_reason(cls, value: str | None) -> str | None:
+        return value.strip() if value else None
+
+
+def image_bytes(value: str) -> bytes:
+    if len(value) > 7_000_100:
+        raise HTTPException(422, "Image must be no larger than 5 MB")
+    try:
+        encoded = value.split(",", 1)[1] if value.startswith("data:") else value
+        data = base64.b64decode(encoded, validate=True)
+        if len(data) > MAX_IMAGE_BYTES:
+            raise HTTPException(422, "Image must be no larger than 5 MB")
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format not in ("JPEG", "PNG", "WEBP"):
+                raise HTTPException(422, "Use a JPEG, PNG or WebP image")
+            if image.width * image.height > 25_000_000:
+                raise HTTPException(422, "Image dimensions are too large")
+            image.verify()
+        return compress_image(data)
+    except (ValueError, IndexError, binascii.Error, UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise HTTPException(422, "Invalid image") from exc
+
+
+def upload_image(bucket: str, path: str, data: bytes) -> None:
+    get_supabase().storage.from_(bucket).upload(path, data, {"content-type": "image/jpeg"})
+
+
+def delete_images(bucket: str, paths: list[str]) -> None:
+    if not paths:
+        return
+    try:
+        get_supabase().storage.from_(bucket).remove(paths)
+    except Exception:
+        logger.exception("Could not clean up uploaded vendor images in %s", bucket)
+
+
+def visit_summary(vendor_id: str) -> dict:
+    db = get_supabase()
+    rows = db.rpc("vendor_visit_summary", {"p_vendor_id": vendor_id}).execute().data or []
+    total = db.table("vendor_store_visits").select("vendor_id", count="exact").eq("vendor_id", vendor_id).limit(1).execute().count
+    if total is None:
+        raise RuntimeError("Could not count vendor store visits")
+    counts = {row["day"]: int(row["visits"]) for row in rows}
+    today = datetime.now(timezone.utc).date()
+    return {
+        "total": total,
+        "daily": [{"date": (today - timedelta(days=i)).isoformat(), "visits": counts.get((today - timedelta(days=i)).isoformat(), 0)} for i in reversed(range(30))],
+    }
+
+
+@router.post("/admin/vendors", status_code=201, dependencies=[Depends(get_current_admin)])
+def create_vendor(payload: VendorCreate):
+    supabase = get_supabase()
+    if supabase.table("vendors").select("id").eq("username", payload.username).limit(1).execute().data:
+        raise HTTPException(409, "That username is already in use")
+    vendor_id = str(uuid4())
+    path = f"{vendor_id}/logo.jpg"
+    data = image_bytes(payload.logo)
+    upload_image("vendor-logos", path, data)
+    try:
+        url = supabase.storage.from_("vendor-logos").get_public_url(path).rstrip("?")
+        result = supabase.table("vendors").insert({
+            "id": vendor_id, "username": payload.username, "password_hash": hash_password(payload.password),
+            "store_name": payload.store_name, "description": payload.description, "logo_url": url,
+            "categories": list(dict.fromkeys(payload.categories)),
+        }).execute()
+    except Exception:
+        logger.exception("Vendor creation failed; logo %s may require cleanup", path)
+        raise
+    if not result.data:
+        delete_images("vendor-logos", [path])
+        raise HTTPException(500, "Could not create vendor")
+    return {"id": vendor_id, "store_name": payload.store_name}
+
+
+@router.get("/admin/vendors", dependencies=[Depends(get_current_admin)])
+def list_admin_vendors():
+    rows = get_supabase().table("vendors").select("id,username,store_name,description,logo_url,categories,is_active,created_at").order("created_at", desc=True).execute().data or []
+    return [{**row, "visits": visit_summary(row["id"])} for row in rows]
+
+
+@router.get("/admin/vendor-requests", dependencies=[Depends(get_current_admin)])
+def list_product_requests(
+    response: Response,
+    status: Literal["pending", "approved", "rejected", "changes_requested", "all"] = "pending",
+    page: int = Query(default=1, ge=1),
+):
+    response.headers["Cache-Control"] = "no-store"
+    query = get_supabase().table("vendor_product_requests").select(
+        "id,name,category,status,created_at,vendors(store_name)", count="exact"
+    )
+    if status != "all":
+        query = query.eq("status", status)
+    page_size = 20
+    result = query.order("created_at", desc=True).order("id", desc=True).range((page - 1) * page_size, page * page_size - 1).execute()
+    if result.count is None:
+        raise HTTPException(503, "Could not count product requests")
+    return {"items": result.data or [], "total": result.count, "page": page, "page_size": page_size}
+
+
+@router.get("/admin/vendor-requests/{request_id}", dependencies=[Depends(get_current_admin)])
+def get_product_request(request_id: UUID, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    db = get_supabase()
+    result = db.table("vendor_product_requests").select(
+        "id,vendor_id,name,description,category,material,cost_price,selling_price,"
+        "variants,image_paths,status,rejection_reason,created_at,updated_at,vendors(store_name)"
+    ).eq("id", str(request_id)).limit(1).execute()
+    if not result.data:
+        raise HTTPException(404, "Product request not found")
+    row = result.data[0]
+    signed = {
+        path: db.storage.from_("vendor-requests").create_signed_url(path, 900)["signedURL"]
+        for path in row.pop("image_paths")
+    }
+    images = list(signed.values())
+    for variant in row.get("variants", []):
+        image_path = variant.pop("image_path", None)
+        variant["image_url"] = signed.get(image_path) if image_path else None
+    jobs = []
+    if row["status"] == "approved":
+        jobs = db.table("vendor_creator_stock_jobs").select(
+            "variant_index,status,last_error"
+        ).eq("request_id", str(request_id)).order("variant_index").execute().data or []
+    return {**row, "image_urls": images, "creator_stock_jobs": jobs}
+
+
+@router.post("/admin/vendor-requests/{request_id}/review", dependencies=[Depends(get_current_admin)])
+def review_product_request(request_id: UUID, payload: ProductReview):
+    if payload.decision == "rejected" and not payload.reason:
+        raise HTTPException(422, "A rejection reason is required")
+    if payload.decision == "approved" and payload.reason:
+        raise HTTPException(422, "A rejection reason is only allowed when rejecting")
+    if payload.decision == "approved":
+        settings = get_settings()
+        if not settings.zoho_creator_vendor_stock_sync_enabled or not all((
+            settings.zoho_client_id, settings.zoho_client_secret, settings.zoho_refresh_token,
+            settings.zoho_creator_owner, settings.zoho_creator_app,
+        )):
+            raise HTTPException(503, "Creator stock transfer is not configured. Contact an administrator.")
+        db = get_supabase()
+        rows = db.table("vendor_product_requests").select("variants,status").eq(
+            "id", str(request_id)
+        ).limit(1).execute().data or []
+        if not rows or rows[0]["status"] != "pending":
+            raise HTTPException(409, "Request not found or already reviewed. Refresh and try again.")
+        if any(not variant.get("image_path") for variant in rows[0]["variants"]):
+            raise HTTPException(422, "Each variant needs its own photo before approval. Ask the vendor to submit a new request.")
+        result = db.rpc("approve_vendor_request_for_creator", {"p_request_id": str(request_id)}).execute()
+        if result.data is not True:
+            raise HTTPException(409, "Request not found or already reviewed. Refresh and try again.")
+        return {"id": str(request_id), "status": "approved"}
+    result = (
+        get_supabase().table("vendor_product_requests")
+        .update({
+            "status": payload.decision,
+            "rejection_reason": payload.reason if payload.decision == "rejected" else None,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        })
+        .eq("id", str(request_id)).eq("status", "pending").execute()
+    )
+    if not result.data:
+        raise HTTPException(409, "Request not found or already reviewed. Refresh and try again.")
+    return {"id": str(request_id), "status": payload.decision}
+
+
+@router.post("/vendor/login")
+def vendor_login(payload: VendorLogin):
+    username = payload.username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9._-]{3,40}", username) or len(payload.password.encode("utf-8")) > 72:
+        raise HTTPException(401, "Incorrect username or password")
+    supabase = get_supabase()
+    allowed = supabase.rpc("vendor_login_attempt", {"p_username": username}).execute().data
+    if allowed is not True:
+        raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
+    rows = supabase.table("vendors").select("id,password_hash,is_active").eq("username", username).limit(1).execute().data or []
+    if not rows or not rows[0]["is_active"] or not verify_password(payload.password, rows[0]["password_hash"]):
+        raise HTTPException(401, "Incorrect username or password")
+    supabase.table("vendor_login_attempts").delete().eq("username", username).execute()
+    return {"access_token": create_vendor_token(rows[0]["id"])}
+
+
+@router.get("/vendor/dashboard")
+def vendor_dashboard(vendor: dict = Depends(get_current_vendor)):
+    db = get_supabase()
+    vendor_id = vendor["id"]
+    requests = db.table("vendor_product_requests").select("id,name,status,rejection_reason,created_at").eq("vendor_id", vendor_id).order("created_at", desc=True).execute().data or []
+    products = db.table("products").select("id,name,slug,price,stock_quantity,image_url").eq("vendor_id", vendor_id).eq("is_active", True).order("created_at", desc=True).execute().data or []
+    orders = db.table("order_items").select("id,order_id,product_name,quantity,price,return_status,orders(status,created_at)").eq("vendor_id", vendor_id).order("order_id", desc=True).execute().data or []
+    return {"vendor": vendor, "requests": requests, "products": products, "orders": orders, "visits": visit_summary(vendor_id)}
+
+
+@router.post("/vendor/requests", status_code=201)
+def create_product_request(payload: ProductRequest, vendor: dict = Depends(get_current_vendor)):
+    if payload.category not in vendor["categories"]:
+        raise HTTPException(422, "Choose one of your store categories")
+    encoded_images = [variant.image.split(",", 1)[-1] for variant in payload.variants]
+    total_bytes = sum(len(image) * 3 // 4 - (len(image) - len(image.rstrip("="))) for image in encoded_images)
+    if total_bytes > MAX_REQUEST_IMAGE_BYTES:
+        raise HTTPException(422, "Variant photos must total no more than 25 MB")
+    images = [image_bytes(variant.image) for variant in payload.variants]
+    request_id = str(uuid4())
+    paths: list[str] = []
+    try:
+        for index, image in enumerate(images):
+            path = f"{vendor['id']}/{request_id}/{index}.jpg"
+            upload_image("vendor-requests", path, image)
+            paths.append(path)
+        result = get_supabase().table("vendor_product_requests").insert({
+            "id": request_id, "vendor_id": vendor["id"], "name": payload.name,
+            "description": payload.description, "category": payload.category, "material": payload.material,
+            "cost_price": str(payload.cost_price), "selling_price": str(payload.selling_price),
+            "variants": [
+                {**variant.model_dump(exclude={"image"}), "image_path": path}
+                for variant, path in zip(payload.variants, paths)
+            ],
+            "image_paths": paths,
+        }).execute()
+        if not result.data:
+            raise HTTPException(500, "Could not submit product request")
+    except Exception:
+        logger.exception("Product request %s failed; uploaded images may require cleanup", request_id)
+        raise
+    return {"id": request_id, "status": "pending"}
+
+
+@router.get("/stores")
+def public_stores():
+    return get_supabase().table("vendors").select("id,store_name,description,logo_url,categories").eq("is_active", True).order("store_name").execute().data or []
+
+
+@router.get("/stores/{vendor_id}")
+def public_store(vendor_id: UUID):
+    db = get_supabase()
+    rows = db.table("vendors").select("id,store_name,description,logo_url,categories").eq("id", str(vendor_id)).eq("is_active", True).limit(1).execute().data or []
+    if not rows:
+        raise HTTPException(404, "Store not found")
+    products = db.table("products").select("id,name,slug,price,image_url,stock_quantity").eq("vendor_id", str(vendor_id)).eq("is_active", True).order("created_at", desc=True).execute().data or []
+    return {"store": rows[0], "products": products}
+
+
+@router.post("/stores/{vendor_id}/visits", status_code=202)
+def record_store_visit(vendor_id: UUID, payload: StoreVisit):
+    db = get_supabase()
+    found = db.table("vendors").select("id").eq("id", str(vendor_id)).eq("is_active", True).limit(1).execute().data
+    if not found:
+        raise HTTPException(404, "Store not found")
+    db.table("vendor_store_visits").upsert({"vendor_id": str(vendor_id), "session_id": str(payload.session_id)}, on_conflict="vendor_id,session_id", ignore_duplicates=True).execute()
+    return {"recorded": True}

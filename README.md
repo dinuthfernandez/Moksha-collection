@@ -40,6 +40,62 @@ npm run dev
 Vite dev server runs on http://localhost:5173 and proxies `/api` to the
 backend on port 8000.
 
+### Vendor dashboard foundation
+Run `backend/sql/031_vendor_marketplace.sql` in the Supabase SQL editor after
+the preceding migrations, then run `backend/sql/032_vendor_creator_stock_sync.sql`
+before deploying or using the updated vendor features. Migration 031
+creates vendor accounts, product requests, visit tracking, the product/order
+ownership columns, and public logo/private request-image storage buckets.
+Confirm the target Supabase project before running it; the migration is not
+run automatically.
+
+Admins create vendor logins under **Vendors** in the existing admin panel.
+Each account needs a store name, description, logo, one or more store categories,
+username and password (at least 12 characters). There is no public registration
+page. Share credentials securely. Vendors sign in at `/vendor/login`; their
+product requests contain descriptions, prices, material, images and variant
+quantities and one photo per variant, and remain pending for staff review. Request images are stored in a
+private bucket. Under **Vendors → Review product requests**, admins can inspect
+the submissions and approve or reject pending requests. Rejections require a
+reason visible to the vendor. Approval atomically queues one Creator stock
+record per variant. The background worker retries failed transfers, and staff
+can inspect their status in the request detail. Products are not published to
+the website. There is not yet a vendor password-reset screen.
+
+Creator must have the `Vendor_stock` form, the `Vendor_stock_Report` report,
+and a unique `Stock_Sync_Key` field, as documented in
+`creator/Vendor_stock_fields.md`. The report must expose the key and image
+fields. Creator OAuth needs form-create, report-read and report-create access.
+The Creator worker uses `skip_workflow: ["all"]` for stock record and image
+creation; blueprints and approvals may still run. Old pending requests without
+one mapped photo per variant cannot be approved and must be resubmitted.
+Approval and transfer status do not imply website publication.
+
+The inbound Creator vendor webhook is disabled by default. After migration
+`backend/sql/033_creator_vendor_webhook.sql` it can queue targeted fetches into
+the private `creator_vendor_snapshots` table using a separate
+`CREATOR_VENDOR_WEBHOOK_SECRET`. `CREATOR_VENDOR_WEBHOOK_ENABLED=true` enables
+the endpoint and its retry worker; leave it off until deployment and testing.
+The webhook returns 202 only after queuing, not after synchronization. Creator's
+report must expose all fields listed in `creator/Vendor_stock_fields.md`.
+Snapshots include Creator image references, not copied images. This is not a
+storefront product sync, stock reservation, deletion handler, or hourly sync.
+The existing outbound approval job skips Creator form workflows, so its inserts
+are not automatically captured by this webhook.
+
+The Clothing, Accessories and Sarees landing pages list their existing Moksha
+collection alongside vendor shops. A vendor store visit is counted once per
+browser session, with a new session after 30 minutes between store visits;
+the dashboard and admin show the all-time total and the last 30 UTC days.
+These are visits, not verified unique customers, and tracking begins when
+this feature is deployed; it cannot recover earlier visits.
+
+Vendor product publishing, website checkout, stock adjustment, order assignment
+and ongoing Creator stock synchronization are subsequent stages. Until those
+are implemented, the vendor dashboard's live products and orders cannot
+populate automatically. Do not manually publish vendor-owned products for
+sale before their stock and checkout flow is complete.
+
 ### Product search
 Search groups matching products with the same non-empty Zoho product group name into
 one design card before calculating totals and pages. Products without a group name

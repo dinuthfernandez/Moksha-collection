@@ -40,6 +40,24 @@ class CreatorPaymentConfirmedIn(BaseModel):
     order_number: str = Field(min_length=1, max_length=80)
 
 
+class CreatorVendorStockChangedIn(BaseModel):
+    record_id: str = Field(pattern=r"^[0-9]{1,30}$")
+
+
+@router.post("/creator/vendor-stock", status_code=202)
+def creator_vendor_stock_changed(
+    payload: CreatorVendorStockChangedIn,
+    webhook_secret: str | None = Header(default=None, alias="X-Webhook-Secret"),
+):
+    settings = get_settings()
+    if not settings.creator_vendor_webhook_enabled or not settings.creator_vendor_webhook_secret:
+        raise HTTPException(503, "Vendor stock webhook is disabled")
+    if not webhook_secret or not hmac.compare_digest(webhook_secret, settings.creator_vendor_webhook_secret):
+        raise HTTPException(401, "Invalid webhook secret")
+    get_supabase().rpc("enqueue_creator_vendor_snapshot", {"p_record_id": payload.record_id}).execute()
+    return {"status": "queued", "record_id": payload.record_id}
+
+
 @router.post("/creator/payment-confirmed")
 def creator_payment_confirmed(
     payload: CreatorPaymentConfirmedIn,

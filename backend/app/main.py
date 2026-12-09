@@ -32,12 +32,15 @@ from .routers import (
     settings as settings_router,
     size_charts,
     superadmin,
+    vendors,
     webhooks,
     wishlists,
 )
 from .services import seo, superadmin_state
 from .services.cart_reservations import cart_reservation_expiry_loop
 from .services.zoho_inventory import sync_loop
+from .services.vendor_creator_stock import vendor_creator_stock_loop
+from .services.creator_vendor_webhook import creator_vendor_webhook_loop
 
 settings = get_settings()
 superadmin_state.install_log_buffer()
@@ -159,6 +162,7 @@ app.include_router(admin.router, prefix="/api")
 app.include_router(banners.public_router, prefix="/api")
 app.include_router(banners.admin_router, prefix="/api")
 app.include_router(superadmin.router, prefix="/api")
+app.include_router(vendors.router, prefix="/api")
 
 
 @app.get("/api/maintenance")
@@ -252,7 +256,15 @@ async def startup_event():
     ):
         if settings.zoho_automatic_scheduler_enabled:
             asyncio.create_task(sync_loop())
-        asyncio.create_task(cart_reservation_expiry_loop())
+        if settings.zoho_cart_expiry_worker_enabled:
+            asyncio.create_task(cart_reservation_expiry_loop())
+    if settings.zoho_creator_vendor_stock_sync_enabled and all((
+        settings.zoho_client_id, settings.zoho_client_secret, settings.zoho_refresh_token,
+        settings.zoho_creator_owner, settings.zoho_creator_app,
+    )):
+        asyncio.create_task(vendor_creator_stock_loop())
+    if settings.creator_vendor_webhook_enabled and settings.creator_vendor_webhook_secret:
+        asyncio.create_task(creator_vendor_webhook_loop())
 
 
 # ---------------------------------------------------------------------------

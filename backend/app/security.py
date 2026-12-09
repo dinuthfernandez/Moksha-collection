@@ -54,7 +54,25 @@ def decode_access_token(token: str) -> str | None:
         payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
     except jwt.PyJWTError:
         return None
+    if payload.get("role") not in (None, "impersonation"):
+        return None
     return payload.get("sub")
+
+
+def create_vendor_token(vendor_id: str) -> str:
+    settings = get_settings()
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=12)
+    return jwt.encode({"sub": vendor_id, "role": "vendor", "exp": expires_at}, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def vendor_token_subject(token: str) -> str | None:
+    settings = get_settings()
+    try:
+        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
+    except jwt.PyJWTError:
+        return None
+    subject = payload.get("sub")
+    return subject if payload.get("role") == "vendor" and isinstance(subject, str) else None
 
 
 ADMIN_TOKEN_SUBJECT = "admin"

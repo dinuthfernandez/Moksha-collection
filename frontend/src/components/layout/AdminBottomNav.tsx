@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, PackageSearch, Undo2, Megaphone, Users, ChartNoAxesCombined, RefreshCw, Percent, Eye } from 'lucide-react'
+import { LayoutDashboard, PackageSearch, Undo2, Megaphone, Users, ChartNoAxesCombined, RefreshCw, Percent, Eye, Store } from 'lucide-react'
 import './AdminBottomNav.css'
 
 const ADMIN_BASE = '/mokshacollectionadminpanel'
@@ -10,6 +10,7 @@ const LINKS = [
   { label: 'Returns', to: `${ADMIN_BASE}/returns`, icon: Undo2 },
   { label: 'Campaigns', to: `${ADMIN_BASE}/campaigns`, icon: Megaphone },
   { label: 'Customers', to: `${ADMIN_BASE}/customers`, icon: Users },
+  { label: 'Vendors', to: `${ADMIN_BASE}/vendors`, icon: Store },
   { label: 'Zoho Sync', to: `${ADMIN_BASE}/zoho-sync`, icon: RefreshCw },
   { label: 'Discounts', to: `${ADMIN_BASE}/discounts`, icon: Percent },
   { label: 'Show and Hide', to: `${ADMIN_BASE}/show-hide`, icon: Eye },

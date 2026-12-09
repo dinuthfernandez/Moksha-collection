@@ -11,6 +11,7 @@ import json
 import re
 from html import escape
 from typing import Any
+from uuid import UUID
 
 from ..config import get_settings
 from ..database import get_supabase
@@ -92,7 +93,7 @@ STATIC_PAGES: dict[str, dict[str, str]] = {
 NOINDEX_PREFIXES = (
     "/cart", "/login", "/register", "/forgot-password", "/reset-password", "/account", "/addresses",
     "/wishlist", "/orders", "/checkout", "/delivery", "/search", "/mokshacollectionadminpanel",
-    "/noonecanfindthisonlyfordinuth", "/launch", "/launchbutton",
+    "/noonecanfindthisonlyfordinuth", "/launch", "/launchbutton", "/vendor",
 )
 ROOT_TYPES = ("clothing", "accessories", "saree")
 TYPE_LABEL = {"clothing": "Clothing", "accessories": "Accessories", "saree": "Saree"}
@@ -265,6 +266,31 @@ def resolve(path: str) -> dict[str, Any]:
 
     if path.startswith(NOINDEX_PREFIXES):
         page.update(title=f"{BRAND} - Bahrain", desc=HOME_DESC, h1=BRAND, noindex=True)
+        return page
+
+    collections = {
+        "/collections/aira": ("Aira", "/clothing"),
+        "/collections/azhaku": ("Azhaku", "/accessories"),
+        "/collections/pallu-and-pleats": ("Pallu & Pleats", "/saree"),
+    }
+    if path in collections:
+        name, category = collections[path]
+        meta = STATIC_PAGES[category]
+        page.update(title=f"{name} | {BRAND}", desc=meta["desc"], h1=name)
+        return page
+
+    if path.startswith("/stores/"):
+        try:
+            store_id = str(UUID(path.removeprefix("/stores/")))
+        except ValueError:
+            page.update(status=404, noindex=True, title=f"Page not found | {BRAND}", desc=HOME_DESC, h1="Page not found")
+            return page
+        rows = get_supabase().table("vendors").select("store_name,description").eq("id", store_id).eq("is_active", True).limit(1).execute().data or []
+        if not rows:
+            page.update(status=404, noindex=True, title=f"Page not found | {BRAND}", desc=HOME_DESC, h1="Page not found")
+            return page
+        name, description = rows[0]["store_name"], rows[0]["description"]
+        page.update(title=f"{name} | {BRAND}", desc=description, h1=name, body=f"<h1>{escape(name)}</h1><p>{escape(description)}</p>")
         return page
 
     if path in STATIC_PAGES:

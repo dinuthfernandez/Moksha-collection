@@ -16,11 +16,15 @@ class Settings(BaseSettings):
     zoho_organization_id: str = ""
     zoho_inventory_sync_interval_seconds: int = 3600
     zoho_automatic_scheduler_enabled: bool = True
+    zoho_cart_expiry_worker_enabled: bool = True
     zoho_offline_sale_webhook_secret: str = ""
     zoho_creator_owner: str = ""
     zoho_creator_app: str = ""
     zoho_creator_api_url: str = "https://www.zohoapis.com/creator/v2.1"
     zoho_creator_orders_form: str = ""
+    zoho_creator_vendor_stock_sync_enabled: bool = True
+    creator_vendor_webhook_enabled: bool = False
+    creator_vendor_webhook_secret: str = ""
     creator_webhook_secret: str = ""
     zoho_invoice_url_template: str = "https://books.zoho.com/app/{org}#/invoices/{id}"
 

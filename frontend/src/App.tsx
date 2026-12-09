@@ -50,6 +50,12 @@ const AdminZohoSync = lazy(() => import('./pages/admin/AdminZohoSync'))
 const AdminDiscounts = lazy(() => import('./pages/admin/AdminDiscounts'))
 const AdminAnalytics = lazy(() => import('./pages/admin/AdminAnalytics'))
 const AdminShowHide = lazy(() => import('./pages/admin/AdminShowHide'))
+const AdminVendors = lazy(() => import('./pages/admin/AdminVendors'))
+const AdminVendorRequests = lazy(() => import('./pages/admin/AdminVendorRequests'))
+const VendorLogin = lazy(() => import('./pages/VendorLogin'))
+const VendorDashboard = lazy(() => import('./pages/VendorDashboard'))
+const StoreChooser = lazy(() => import('./pages/StorePages').then((module) => ({ default: module.StoreChooser })))
+const StorePage = lazy(() => import('./pages/StorePages').then((module) => ({ default: module.StorePage })))
 
 function AppShell() {
   const { isLoading: authLoading } = useAuth()
@@ -90,6 +96,8 @@ function AppShell() {
       <RouteSeo />
       <Suspense fallback={<BrandLoader label="Loading" />}>
       <Routes>
+        <Route path="vendor/login" element={<VendorLogin />} />
+        <Route path="vendor/dashboard" element={<VendorDashboard />} />
         <Route path="delivery/:token" element={<DeliveryRider />} />
         <Route path="delivery/return/:token" element={<ReturnRider />} />
         <Route path="noonecanfindthisonlyfordinuth" element={<SuperAdmin />} />
@@ -105,6 +113,8 @@ function AppShell() {
             <Route path="discounts" element={<AdminDiscounts />} />
             <Route path="analytics" element={<AdminAnalytics />} />
             <Route path="show-hide" element={<AdminShowHide />} />
+            <Route path="vendors" element={<AdminVendors />} />
+            <Route path="vendors/requests" element={<AdminVendorRequests />} />
           </Route>
         </Route>
 
@@ -112,14 +122,18 @@ function AppShell() {
           <Route index element={<HomeTest />} />
           <Route path="home-test" element={<Navigate to="/" replace />} />
           <Route path="search" element={<SearchResults />} />
-          <Route path="clothing" element={<ClothingModern />} />
+          <Route path="clothing" element={<StoreChooser category="clothing" />} />
           <Route path="clothing/:slug" element={<CategoryDetail />} />
-          <Route path="saree" element={<ClothingModern type="saree" />} />
+          <Route path="saree" element={<StoreChooser category="saree" />} />
           <Route path="saree/:slug" element={<CategoryDetail />} />
           <Route path="product/id/:id" element={<ProductDetail />} />
           <Route path="product/:slug" element={<ProductDetail />} />
-          <Route path="accessories" element={<ClothingModern type="accessories" />} />
+          <Route path="accessories" element={<StoreChooser category="accessories" />} />
           <Route path="accessories/:slug" element={<CategoryDetail />} />
+          <Route path="collections/aira" element={<ClothingModern />} />
+          <Route path="collections/azhaku" element={<ClothingModern type="accessories" />} />
+          <Route path="collections/pallu-and-pleats" element={<ClothingModern type="saree" />} />
+          <Route path="stores/:id" element={<StorePage />} />
           <Route path="size-charts" element={<SizeCharts />} />
           <Route path="about-us" element={<AboutUs />} />
           <Route path="contact-us" element={<ContactUs />} />

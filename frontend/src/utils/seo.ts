@@ -42,7 +42,7 @@ const PAGES: Record<string, { title: string; description: string }> = {
 
 const NOINDEX = [
   '/cart', '/login', '/register', '/forgot-password', '/reset-password', '/account', '/addresses',
-  '/wishlist', '/orders', '/checkout', '/delivery', '/search', '/mokshacollectionadminpanel', '/noonecanfindthisonlyfordinuth',
+  '/wishlist', '/orders', '/checkout', '/delivery', '/search', '/vendor', '/mokshacollectionadminpanel', '/noonecanfindthisonlyfordinuth',
 ]
 
 function setMeta(selector: string, attr: 'name' | 'property', key: string, value: string) {

@@ -103,6 +103,7 @@ async def create_order(payload: OrderIn, customer: dict = Depends(get_current_cu
                 "product_id": product["id"],
                 "product_name": product.get("name"),
                 "product_image_url": product.get("image_url"),
+                **({"vendor_id": product["vendor_id"]} if product.get("vendor_id") else {}),
                 "quantity": item.quantity,
                 "price": price,
             }

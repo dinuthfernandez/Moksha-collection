@@ -10,9 +10,9 @@ import ThemeToggle from '../ui/ThemeToggle'
 import './Header.css'
 
 const HOUSE_LINKS = [
-  { label: 'Aira', category: 'Dresses', to: '/clothing' },
-  { label: 'Azhaku', category: 'Accessories', to: '/accessories' },
-  { label: 'Pallu & Pleats', category: 'Sarees', to: '/saree' },
+  { label: 'Clothing', category: 'Shops', to: '/clothing' },
+  { label: 'Accessories', category: 'Shops', to: '/accessories' },
+  { label: 'Sarees', category: 'Shops', to: '/saree' },
 ]
 
 const MORE_LINKS = [

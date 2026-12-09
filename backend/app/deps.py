@@ -2,7 +2,7 @@ from fastapi import Header, HTTPException
 
 from .config import get_settings
 from .database import get_supabase
-from .security import decode_access_token, impersonation_customer_id, is_valid_admin_token, is_valid_superadmin_token
+from .security import decode_access_token, impersonation_customer_id, is_valid_admin_token, is_valid_superadmin_token, vendor_token_subject
 
 
 async def get_current_superadmin(authorization: str | None = Header(default=None)) -> bool:
@@ -60,3 +60,15 @@ async def get_current_admin(authorization: str | None = Header(default=None)) ->
         raise HTTPException(status_code=401, detail="Invalid or expired admin session")
 
     return True
+
+
+async def get_current_vendor(authorization: str | None = Header(default=None)) -> dict:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    vendor_id = vendor_token_subject(authorization.split(" ", 1)[1].strip())
+    if not vendor_id:
+        raise HTTPException(status_code=401, detail="Invalid or expired vendor session")
+    result = get_supabase().table("vendors").select("id,store_name,description,logo_url,categories,is_active").eq("id", vendor_id).limit(1).execute()
+    if not result.data or not result.data[0]["is_active"]:
+        raise HTTPException(status_code=401, detail="Vendor account is unavailable")
+    return result.data[0]
