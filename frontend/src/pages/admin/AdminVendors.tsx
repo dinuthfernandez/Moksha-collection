@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { createAdminVendor, deleteAdminVendor, getAdminVendors, imageData, setAdminVendorVisibility, type AdminVendor, type StoreCategory } from '../../api/vendors'
 import VisitsChart from '../../components/vendor/VisitsChart'
@@ -20,9 +20,18 @@ export default function AdminVendors() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [storeBusy, setStoreBusy] = useState<string | null>(null)
+  const deletingStores = useRef(new Set<string>())
 
   async function load() {
-    try { setVendors(await getAdminVendors()) }
+    try {
+      const updated = await getAdminVendors()
+      const remainingIds = new Set(updated.map((vendor) => vendor.id))
+      if ([...deletingStores.current].some((id) => !remainingIds.has(id))) {
+        setMessage('Store deleted. Orders and invoices were kept.')
+      }
+      deletingStores.current = new Set(updated.filter((vendor) => vendor.is_deleting).map((vendor) => vendor.id))
+      setVendors(updated)
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load vendors') }
     finally { setLoading(false) }
   }
@@ -63,7 +72,9 @@ export default function AdminVendors() {
     setError(''); setMessage(''); setStoreBusy(vendor.id)
     try {
       const result = await deleteAdminVendor(vendor.id)
-      setMessage(result.status === 'deleted' ? 'Store deleted. Orders and invoices were kept.' : 'Deletion started. The hidden store will be removed after the safety wait.')
+      setMessage(result.status === 'deleted'
+        ? 'Store deleted. Orders and invoices were kept.'
+        : 'Deletion is in progress. The store is hidden and will be removed after a safety wait of at least two minutes. This page updates automatically.')
       await load()
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not delete the store') }
     finally { setStoreBusy(null) }
