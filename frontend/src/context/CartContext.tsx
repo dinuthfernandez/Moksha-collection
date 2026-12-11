@@ -14,6 +14,7 @@ interface CartContextValue {
   reservationToken: string
   reservationBusy: boolean
   reservationError: string | null
+  releasePending: boolean
   addItem: (item: CartItem) => Promise<boolean>
   removeItem: (id: string) => Promise<boolean>
   updateQuantity: (id: string, quantity: number) => Promise<boolean>
@@ -206,9 +207,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       items,
       reservationToken,
       reservationBusy,
-      reservationError: pendingReleases.length > 0
-        ? 'Item removed. Its stock release is pending; retrying automatically. Checkout is unavailable until it completes.'
-        : reservationError,
+      reservationError: pendingReleases.length > 0 ? null : reservationError,
+      releasePending: pendingReleases.length > 0,
       addItem,
       removeItem,
       updateQuantity,

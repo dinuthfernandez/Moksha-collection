@@ -17,7 +17,7 @@ const DELIVERY_LABELS: Record<DeliveryRate['delivery_type'], string> = {
 }
 
 export default function Cart() {
-  const { items, removeItem, updateQuantity, subtotal, reservationBusy, reservationError, retryReservations } = useCart()
+  const { items, removeItem, updateQuantity, subtotal, reservationBusy, reservationError, releasePending, retryReservations } = useCart()
   const [coupons, setCoupons] = useState<Coupon[]>([])
   const [deliveryRates, setDeliveryRates] = useState<DeliveryRate[]>([])
   const [now, setNow] = useState(Date.now())
@@ -152,13 +152,13 @@ export default function Cart() {
             )}
             <Link
               to="/checkout"
-              className={`btn btn-primary ${reservationBusy || reservationError ? 'cart-checkout-disabled' : ''}`}
-              aria-disabled={reservationBusy || Boolean(reservationError)}
+              className={`btn btn-primary ${reservationBusy || reservationError || releasePending ? 'cart-checkout-disabled' : ''}`}
+              aria-disabled={reservationBusy || Boolean(reservationError) || releasePending}
               onClick={(event) => {
-                if (reservationBusy || reservationError) event.preventDefault()
+                if (reservationBusy || reservationError || releasePending) event.preventDefault()
               }}
             >
-              {reservationBusy ? 'Reserving stock…' : 'Proceed to Purchase'}
+              {releasePending ? 'Updating cart…' : reservationBusy ? 'Reserving stock…' : 'Proceed to Purchase'}
             </Link>
             <Link to="/clothing" className="btn btn-outline">
               Continue Shopping

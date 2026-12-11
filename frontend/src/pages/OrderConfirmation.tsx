@@ -42,7 +42,7 @@ function formatDeliveryDate(daysFromNow: number) {
 }
 
 export default function OrderConfirmation() {
-  const { items, subtotal, clear, reservationToken, reservationBusy, reservationError } = useCart()
+  const { items, subtotal, clear, reservationToken, reservationBusy, reservationError, releasePending } = useCart()
   const { customer } = useAuth()
   const navigate = useNavigate()
 
@@ -110,6 +110,7 @@ export default function OrderConfirmation() {
       setError('Checkout is paused until the Zoho Inventory connection is available.')
       return
     }
+    if (releasePending) return
     if (reservationBusy || reservationError) {
       setError(reservationError || 'Please wait while your cart stock is reserved.')
       return
@@ -286,9 +287,9 @@ export default function OrderConfirmation() {
             type="button"
             className="btn btn-primary"
             onClick={onConfirm}
-            disabled={submitting || !selectedAddress || zohoStatus !== 'available' || reservationBusy || Boolean(reservationError)}
+            disabled={submitting || !selectedAddress || zohoStatus !== 'available' || reservationBusy || Boolean(reservationError) || releasePending}
           >
-            {zohoStatus === 'checking' ? 'Checking inventory…' : submitting ? 'Placing order…' : 'Confirm & Continue to Payment'}
+            {releasePending ? 'Updating cart…' : zohoStatus === 'checking' ? 'Checking inventory…' : submitting ? 'Placing order…' : 'Confirm & Continue to Payment'}
           </button>
         </div>
       </div>
