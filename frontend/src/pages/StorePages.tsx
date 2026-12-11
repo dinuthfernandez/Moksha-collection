@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Star } from 'lucide-react'
 import { getStore, getStores, recordStoreVisit, type StoreProduct, type Store, type StoreCategory } from '../api/vendors'
@@ -41,6 +41,7 @@ function visitSession() {
 
 export function StorePage() {
   const { id } = useParams()
+  const collectionRef = useRef<HTMLElement>(null)
   const [data, setData] = useState<{ store: Store; products: StoreProduct[] } | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -54,9 +55,23 @@ export function StorePage() {
     }).catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : 'Could not load store') })
     return () => { active = false }
   }, [id])
-  return <div className="vendor-store-page container">{error ? <p className="vendor-error" role="alert">{error}</p> : !data ? <p>Loading store…</p> : <>
-    <div className="vendor-public-hero"><img src={data.store.logo_url} alt="" /><div><span className="vendor-eyebrow">Moksha partner</span><h1>{data.store.store_name}</h1><p>{data.store.description}</p></div></div>
-    <h2>Shop the collection</h2>
-    {data.products.length ? <div className="vendor-store-grid">{data.products.map((product) => <Link to={`/product/${product.slug}`} className="vendor-store-card" key={product.id}>{product.image_url && <img className="vendor-public-product" src={product.image_url} alt="" />}<h3>{product.name}</h3><p>{Number(product.price).toFixed(3)} BHD</p><div className="vendor-product-rating">{!product.review_summary ? <span>Reviews unavailable</span> : product.review_summary.total ? <><Star size={16} fill="currentColor" aria-hidden="true" /><span>{product.review_summary.average_rating.toFixed(1)} out of 5 ({product.review_summary.total} {product.review_summary.total === 1 ? 'review' : 'reviews'})</span></> : <span>No reviews yet</span>}</div></Link>)}</div> : <p className="vendor-empty">This store has no live products yet.</p>}
-  </>}</div>
+  return <div className="vendor-public-page">
+    {error ? <div className="vendor-store-page container"><p className="vendor-error" role="alert">{error}</p></div>
+      : !data ? <div className="vendor-store-page container"><p>Loading store…</p></div>
+      : <>
+        <section className="vendor-public-hero" aria-labelledby="vendor-store-title">
+          <div className="vendor-public-hero-inner">
+            <span className="vendor-eyebrow">Moksha partner</span>
+            <div className="vendor-public-hero-logo"><img src={data.store.logo_url} alt="" /></div>
+            <h1 id="vendor-store-title">{data.store.store_name}</h1>
+            <p>{data.store.description}</p>
+            <button type="button" className="btn btn-primary" onClick={() => collectionRef.current?.scrollIntoView({ block: 'start' })}>Shop now</button>
+          </div>
+        </section>
+        <section className="vendor-store-page container vendor-public-collection" ref={collectionRef} aria-labelledby="vendor-collection-title">
+          <h2 id="vendor-collection-title">Shop the collection</h2>
+          {data.products.length ? <div className="vendor-store-grid">{data.products.map((product) => <Link to={`/product/${product.slug}`} className="vendor-store-card" key={product.id}>{product.image_url && <img className="vendor-public-product" src={product.image_url} alt="" />}<h3>{product.name}</h3><p>{Number(product.price).toFixed(3)} BHD</p><div className="vendor-product-rating">{!product.review_summary ? <span>Reviews unavailable</span> : product.review_summary.total ? <><Star size={16} fill="currentColor" aria-hidden="true" /><span>{product.review_summary.average_rating.toFixed(1)} out of 5 ({product.review_summary.total} {product.review_summary.total === 1 ? 'review' : 'reviews'})</span></> : <span>No reviews yet</span>}</div></Link>)}</div> : <p className="vendor-empty">This store has no live products yet.</p>}
+        </section>
+      </>}
+  </div>
 }
