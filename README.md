@@ -94,10 +94,12 @@ and confirm the target Supabase project before running them; migrations are not
 applied automatically.
 
 The backend defaults `CREATOR_VENDOR_PRODUCT_SYNC_ENABLED` and
-`CREATOR_VENDOR_STOCK_OPERATIONS_ENABLED` to `false`. Enable both only after
-all four migrations are applied and the Creator report/form permissions and
-`ZOHO_VENDOR_INVOICE_ITEM_ID` are configured. The invoice item must be an
-active Zoho Inventory service item. The product worker only publishes an
+`CREATOR_VENDOR_STOCK_OPERATIONS_ENABLED` to `true`. Apply all four migrations
+and configure the Creator report/form permissions before starting the workers.
+An explicit `false` setting disables the corresponding feature. If
+`ZOHO_VENDOR_INVOICE_ITEM_ID` is set, it must identify an active Zoho Inventory
+service item; otherwise the application creates or locates its vendor service
+item. The product worker only publishes an
 approved, linked product after its Creator stock snapshot is synchronized.
 The stock worker handles website reservations, vendor stock adjustments,
 cancellation/return restocks, and invoice retries; the admin vendor page shows

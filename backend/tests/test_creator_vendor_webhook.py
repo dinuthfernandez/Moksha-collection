@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.routers import webhooks
 from app.services import creator_vendor_webhook as worker
 from app.services import vendor_creator_stock
@@ -68,7 +69,8 @@ class CreatorVendorWorkerTests(unittest.TestCase):
         ]
         with patch.object(worker, "_base_url", return_value="https://example.test"), \
              patch.object(worker, "_request_with_cursor", side_effect=pages) as fetch, \
-             patch.object(worker, "get_supabase", return_value=db):
+             patch.object(worker, "get_supabase", return_value=db), \
+             patch.object(worker, "get_settings", return_value=SimpleNamespace(creator_vendor_product_sync_enabled=False)):
             self.assertEqual(worker.enqueue_creator_vendor_reconciliation(), 3)
         self.assertEqual(fetch.call_args_list[1].kwargs["cursor"], "next")
         self.assertEqual(db.rpc.call_count, 3)
@@ -120,6 +122,7 @@ class CreatorVendorWorkerTests(unittest.TestCase):
             execute=lambda: SimpleNamespace(data=[job] if name == "claim_creator_vendor_snapshot" else True)
         )
         with patch.object(worker, "get_supabase", return_value=db), \
+             patch.object(worker, "get_settings", return_value=SimpleNamespace(creator_vendor_product_sync_enabled=False)), \
              patch.object(worker, "fetch_creator_record", return_value={"ID": "123"}):
             self.assertTrue(worker.process_creator_vendor_event())
         db.rpc.assert_any_call("complete_creator_vendor_snapshot", {
@@ -133,8 +136,12 @@ class CreatorVendorWorkerTests(unittest.TestCase):
             execute=lambda: SimpleNamespace(data=[job] if name == "claim_creator_vendor_snapshot" else True)
         )
         db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [{"id": "product"}]
+        with patch.dict("os.environ", {}, clear=True):
+            settings = Settings(
+                _env_file=None, supabase_url="https://example.test", supabase_service_role_key="test",
+            )
         with patch.object(worker, "get_supabase", return_value=db), \
-             patch.object(worker, "get_settings", return_value=SimpleNamespace(creator_vendor_product_sync_enabled=True, creator_vendor_stock_operations_enabled=True)), \
+             patch.object(worker, "get_settings", return_value=settings), \
              patch.object(worker, "fetch_creator_record", return_value={"ID": "123"}), \
              patch.object(worker, "prepare_creator_vendor_product", return_value={"name": "item"}), \
              patch.object(worker, "write_creator_website_product_id", return_value=False):
