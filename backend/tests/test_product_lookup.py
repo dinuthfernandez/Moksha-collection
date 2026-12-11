@@ -80,10 +80,12 @@ class ProductLookupTests(unittest.TestCase):
         self.query.limit.return_value.execute.return_value.data = [
             {**self.record, "vendor_id": "vendor", "creator_request_id": "request", "zoho_group_name": "other"}
         ]
-        with patch.object(products, "load_vendor_product_group_members", return_value=[self.record]) as vendor_load, \
+        siblings = [self.record, {**self.record, "id": "other", "slug": "other", "size": "large", "color": "red"}]
+        with patch.object(products, "load_vendor_product_group_members", return_value=siblings) as vendor_load, \
              patch.object(products, "load_product_group_members") as inventory_load:
             response = self.client.get("/api/products/test-dress")
         self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.json()["variants"]], [self.record["id"], "other"])
         vendor_load.assert_called_once_with(self.db, "vendor", "request")
         inventory_load.assert_not_called()
 

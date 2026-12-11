@@ -101,6 +101,8 @@ An explicit `false` setting disables the corresponding feature. If
 service item; otherwise the application creates or locates its vendor service
 item. The product worker only publishes an
 approved, linked product after its Creator stock snapshot is synchronized.
+The snapshot worker also retries completed transfers that have no website
+product, without overriding active retries or recorded synchronization errors.
 The stock worker handles website reservations, vendor stock adjustments,
 cancellation/return restocks, and invoice retries; the admin vendor page shows
 pending conflicts and invoice issues for recovery. Vendor invoices are emailed

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlencode
 
@@ -17,6 +18,7 @@ FIELDS = (
     "Stock_Quantity", "Product_Image", "Stock_Status", "Website_Product_ID", "Stock_Sync_Key",
 )
 HOURLY_RECONCILIATION_SECONDS = 3600
+MISSING_PRODUCT_RECHECK_SECONDS = 60
 
 
 def fetch_creator_record(record_id: str) -> dict:
@@ -89,13 +91,54 @@ def process_creator_vendor_event() -> bool:
     return True
 
 
+def enqueue_missing_creator_vendor_products() -> int:
+    if not get_settings().creator_vendor_product_sync_enabled:
+        return 0
+    db = get_supabase()
+    offset = 0
+    queued = 0
+    while True:
+        jobs = (
+            db.table("vendor_creator_stock_jobs").select("creator_record_id")
+            .eq("status", "completed").not_.is_("creator_record_id", "null")
+            .order("request_id").order("variant_index").range(offset, offset + 99).execute().data or []
+        )
+        record_ids = list({str(job["creator_record_id"]) for job in jobs})
+        if record_ids:
+            products = db.table("products").select("creator_record_id").in_(
+                "creator_record_id", record_ids
+            ).execute().data or []
+            existing = {str(product["creator_record_id"]) for product in products}
+            snapshots = db.table("creator_vendor_snapshots").select(
+                "creator_record_id,generation,completed_generation,lease_token,last_error"
+            ).in_("creator_record_id", record_ids).execute().data or []
+            by_id = {str(snapshot["creator_record_id"]): snapshot for snapshot in snapshots}
+            for record_id in record_ids:
+                snapshot = by_id.get(record_id)
+                if record_id in existing or (snapshot and (
+                    snapshot["generation"] != snapshot["completed_generation"]
+                    or snapshot.get("lease_token") or snapshot.get("last_error")
+                )):
+                    continue
+                db.rpc("enqueue_creator_vendor_snapshot", {"p_record_id": record_id}).execute()
+                queued += 1
+        if len(jobs) < 100:
+            return queued
+        offset += len(jobs)
+
+
 async def creator_vendor_webhook_loop() -> None:
+    next_missing_check = 0.0
     while True:
         try:
+            if time.monotonic() >= next_missing_check:
+                await asyncio.to_thread(enqueue_missing_creator_vendor_products)
+                next_missing_check = time.monotonic() + MISSING_PRODUCT_RECHECK_SECONDS
             processed = await asyncio.to_thread(process_creator_vendor_event)
         except Exception:
             logger.exception("Creator vendor snapshot worker failed")
             processed = False
+            next_missing_check = time.monotonic() + MISSING_PRODUCT_RECHECK_SECONDS
         if not processed:
             await asyncio.sleep(5)
 

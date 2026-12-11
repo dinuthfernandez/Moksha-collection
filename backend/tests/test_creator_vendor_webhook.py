@@ -46,6 +46,37 @@ class CreatorVendorWebhookTests(unittest.TestCase):
 
 
 class CreatorVendorWorkerTests(unittest.TestCase):
+    def test_missing_products_are_requeued_without_interrupting_pending_or_failed_jobs(self):
+        db = MagicMock()
+        tables = {name: MagicMock() for name in (
+            "vendor_creator_stock_jobs", "products", "creator_vendor_snapshots",
+        )}
+        db.table.side_effect = lambda name: tables[name]
+        tables["vendor_creator_stock_jobs"].select.return_value.eq.return_value.not_.is_.return_value.order.return_value.order.return_value.range.return_value.execute.return_value.data = [
+            {"creator_record_id": record_id} for record_id in ("1", "2", "3", "4", "5")
+        ]
+        tables["products"].select.return_value.in_.return_value.execute.return_value.data = [
+            {"creator_record_id": "1"}
+        ]
+        tables["creator_vendor_snapshots"].select.return_value.in_.return_value.execute.return_value.data = [
+            {"creator_record_id": "2", "generation": 1, "completed_generation": 1, "lease_token": None, "last_error": None},
+            {"creator_record_id": "3", "generation": 2, "completed_generation": 1, "lease_token": None, "last_error": None},
+            {"creator_record_id": "4", "generation": 1, "completed_generation": 1, "lease_token": None, "last_error": "retry"},
+        ]
+        with patch.object(worker, "get_supabase", return_value=db), \
+             patch.object(worker, "get_settings", return_value=SimpleNamespace(creator_vendor_product_sync_enabled=True)):
+            self.assertEqual(worker.enqueue_missing_creator_vendor_products(), 2)
+        self.assertEqual(
+            {call.args[1]["p_record_id"] for call in db.rpc.call_args_list},
+            {"2", "5"},
+        )
+
+    def test_missing_product_recovery_is_disabled_with_product_sync(self):
+        with patch.object(worker, "get_supabase") as db, \
+             patch.object(worker, "get_settings", return_value=SimpleNamespace(creator_vendor_product_sync_enabled=False)):
+            self.assertEqual(worker.enqueue_missing_creator_vendor_products(), 0)
+        db.assert_not_called()
+
     def test_request_passes_and_reads_creator_pagination_cursor(self):
         response = MagicMock()
         response.read.return_value = b'{"code":3000,"data":[]}'
