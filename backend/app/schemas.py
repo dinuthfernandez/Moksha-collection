@@ -34,6 +34,7 @@ class AnnouncementOut(BaseModel):
 
 class ProductOut(BaseModel):
     id: str
+    vendor_id: Optional[str] = None
     product_code: Optional[str] = None
     zoho_item_id: Optional[str] = None
     category_slug: Optional[str] = None

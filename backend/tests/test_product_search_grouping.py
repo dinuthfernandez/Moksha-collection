@@ -2,6 +2,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
 from app.routers import products
 from app.services.product_visibility import is_storefront_product
 from app.services.zoho_inventory import load_product_group_members, load_vendor_product_group_members
@@ -30,6 +33,11 @@ class ProductQuery:
 
     def gte(self, field, value):
         self.rows = [row for row in self.rows if row[field] >= value]
+        return self
+
+    def is_(self, field, value):
+        if value == "null":
+            self.rows = [row for row in self.rows if row.get(field) is None]
         return self
 
     def or_(self, expression):
@@ -116,6 +124,40 @@ class ProductSearchGroupingTests(unittest.TestCase):
         vendor_ids = {item.id for item in result.items if item.id in ("v1", "v2", "v3")}
         self.assertEqual(result.total, 30)
         self.assertEqual(vendor_ids, {"v1", "v3"})
+        self.assertEqual(next(item for item in result.items if item.id == "v1").vendor_id, "vendor-a")
+
+    def test_store_previews_are_scoped_and_respect_price_filter(self):
+        self.rows = [
+            {"id": "vendor", "slug": "vendor", "name": "Vendor", "vendor_id": "vendor-a",
+             "category_slug": "clothing", "is_active": True, "is_primary_variant": True, "stock_quantity": 2, "price": 7},
+            {"id": "other", "slug": "other", "name": "Other", "vendor_id": "vendor-b",
+             "category_slug": "clothing", "is_active": True, "is_primary_variant": True, "stock_quantity": 2, "price": 7},
+            {"id": "own", "slug": "own", "name": "Own", "vendor_id": None,
+             "category_slug": "clothing", "is_active": True, "is_primary_variant": True, "stock_quantity": 2, "price": 7},
+            {"id": "cheap", "slug": "cheap", "name": "Cheap", "vendor_id": "vendor-a",
+             "category_slug": "clothing", "is_active": True, "is_primary_variant": True, "stock_quantity": 2, "price": 3},
+        ]
+        def preview(**kwargs):
+            return products.list_products(
+                category="clothing", category_slug=None, active_only=True, page=1, page_size=4,
+                q=None, min_price=5, max_price=None, clearance=False, discounted=False, **kwargs,
+            )
+        self.assertEqual([item.id for item in preview(vendor_id="vendor-a").items], ["vendor"])
+        self.assertEqual([item.id for item in preview(moksha_only=True).items], ["own"])
+
+    def test_store_preview_query_parameters_and_vendor_id_are_exposed(self):
+        vendor = "c1be5a0e-bb4f-4efb-96f1-5d177fa93801"
+        self.rows = [{
+            "id": "p1", "slug": "one", "name": "One", "vendor_id": vendor,
+            "is_active": True, "is_primary_variant": True, "stock_quantity": 1, "price": 5,
+        }]
+        app = FastAPI()
+        app.include_router(products.router)
+        client = TestClient(app)
+        response = client.get("/products", params={"vendor_id": vendor})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["items"][0]["vendor_id"], vendor)
+        self.assertEqual(client.get("/products", params={"vendor_id": vendor, "moksha_only": True}).status_code, 422)
 
     def test_vendor_group_lookup_is_scoped_to_owner_and_request(self):
         rows = [

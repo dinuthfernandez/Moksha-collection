@@ -149,9 +149,13 @@ def list_products(
     clearance: bool = Query(default=False),
     discounted: bool = Query(default=False),
     sub_subcategory_slug: Optional[str] = None,
+    vendor_id: Optional[UUID] = None,
+    moksha_only: bool = False,
 ):
     if min_price is not None and max_price is not None and min_price > max_price:
         raise HTTPException(status_code=422, detail="Minimum price cannot exceed maximum price")
+    if vendor_id and moksha_only:
+        raise HTTPException(status_code=422, detail="Choose either a vendor or Moksha products")
 
     supabase = get_supabase()
 
@@ -162,6 +166,10 @@ def list_products(
             query = query.eq("is_active", True)
         if category:
             query = query.eq("category_slug", category)
+        if vendor_id:
+            query = query.eq("vendor_id", str(vendor_id))
+        if moksha_only:
+            query = query.is_("vendor_id", "null")
         if category_slug:
             # `category_slug` here is actually a Zoho Product Sub Category slug
             # (e.g. "kurti", "earrings") — subcategory browsing pages pass it in.
@@ -250,7 +258,7 @@ def list_products(
         total_pages = max((total + page_size - 1) // page_size, 1)
         return ProductListOut(items=items, total=total, page=page, page_size=page_size, total_pages=total_pages)
 
-    cache_key = f"products:{category}:{category_slug}:{sub_subcategory_slug}:{active_only}:{page}:{page_size}:{q}:    {min_price}:{max_price}:{clearance}:{discounted}"
+    cache_key = f"products:{category}:{category_slug}:{sub_subcategory_slug}:{active_only}:{page}:{page_size}:{q}:    {min_price}:{max_price}:{clearance}:{discounted}:{vendor_id}:{moksha_only}"
     return _with_discounts(cached(cache_key, 60, load))
 
 

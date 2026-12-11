@@ -16,6 +16,7 @@ export interface Category {
 
 export interface Product {
   id: string
+  vendor_id?: string | null
   product_code?: string | null
   zoho_item_id?: string | null
   category_slug?: string | null

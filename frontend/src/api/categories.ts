@@ -61,6 +61,22 @@ export function searchProducts(
   return api.get<PaginatedProducts>(`/products?${params.toString()}`)
 }
 
+export function getStoreSearchPreview(
+  store: { vendorId?: string; category?: 'clothing' | 'accessories' | 'saree' },
+  minPrice?: number,
+  maxPrice?: number,
+) {
+  const params = new URLSearchParams({ page: '1', page_size: '4' })
+  if (store.vendorId) params.set('vendor_id', store.vendorId)
+  if (store.category) {
+    params.set('category', store.category)
+    params.set('moksha_only', 'true')
+  }
+  if (minPrice !== undefined) params.set('min_price', String(minPrice))
+  if (maxPrice !== undefined) params.set('max_price', String(maxPrice))
+  return api.get<PaginatedProducts>(`/products?${params.toString()}`)
+}
+
 export interface SearchSuggestion {
   type: 'category' | 'product'
   label: string
