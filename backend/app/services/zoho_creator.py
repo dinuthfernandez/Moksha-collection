@@ -25,6 +25,11 @@ def _token() -> str:
     return _client.get_access_token()
 
 
+def _invalidate_token(rejected_token: str) -> None:
+    if _client is not None and _client.access_token == rejected_token:
+        _client.token_expires_at = 0
+
+
 def _money(value) -> str:
     return f"{float(value or 0):.3f}"
 

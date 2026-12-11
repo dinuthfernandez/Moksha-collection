@@ -6,6 +6,7 @@ import type { CartItem } from '../types'
 
 const STORAGE_KEY = 'moksha-cart'
 const RESERVATION_ID_KEY = 'moksha-cart-reservation-id'
+const PENDING_RELEASES_KEY = 'moksha-cart-pending-releases'
 const cartStorage = isImpersonation ? sessionStorage : localStorage
 
 interface CartContextValue {
@@ -36,7 +37,17 @@ function loadCart(): CartItem[] {
   try {
     const raw = cartStorage.getItem(STORAGE_KEY)
     const items = raw ? (JSON.parse(raw) as CartItem[]) : []
-    return items.filter((item) => !item.hold_expires_at || Date.parse(item.hold_expires_at) > Date.now())
+    const pending = new Set(loadPendingReleases())
+    return items.filter((item) => !pending.has(item.id) && (!item.hold_expires_at || Date.parse(item.hold_expires_at) > Date.now()))
+  } catch {
+    return []
+  }
+}
+
+function loadPendingReleases(): string[] {
+  try {
+    const saved: unknown = JSON.parse(cartStorage.getItem(PENDING_RELEASES_KEY) || '[]')
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : []
   } catch {
     return []
   }
@@ -49,13 +60,30 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [reservationToken, setReservationToken] = useState(createReservationToken)
   const [reservationBusy, setReservationBusy] = useState(false)
   const [reservationError, setReservationError] = useState<string | null>(null)
+  const [pendingReleases, setPendingReleases] = useState<string[]>(loadPendingReleases)
+  const pendingReleasesRef = useRef(pendingReleases)
   const itemsRef = useRef(items)
   const mutationQueue = useRef<Promise<void>>(Promise.resolve())
   const pendingMutations = useRef(0)
 
   const commitItems = (nextItems: CartItem[]) => {
+    cartStorage.setItem(STORAGE_KEY, JSON.stringify(nextItems))
     itemsRef.current = nextItems
     setItems(nextItems)
+  }
+
+  const commitPendingReleases = (ids: string[]) => {
+    cartStorage.setItem(PENDING_RELEASES_KEY, JSON.stringify(ids))
+    pendingReleasesRef.current = ids
+    setPendingReleases(ids)
+  }
+
+  const releasePendingProducts = async () => {
+    for (const productId of [...pendingReleasesRef.current]) {
+      await setCartReservation(reservationToken, productId, 0)
+      cartStorage.setItem(STORAGE_KEY, JSON.stringify(itemsRef.current))
+      commitPendingReleases(pendingReleasesRef.current.filter((id) => id !== productId))
+    }
   }
 
   const reserveProductQuantity = async (cartItems: CartItem[], productId: string) => {
@@ -85,10 +113,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return result
   }
 
-  useEffect(() => {
-    cartStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-  }, [items])
-
   const applyOptimistically = (productId: string, change: (current: CartItem[]) => CartItem[]) => {
     const before = itemsRef.current
     commitItems(change(before))
@@ -108,6 +132,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       navigate('/login', { state: { from: location.pathname } })
       return Promise.resolve(false)
     }
+    if (pendingReleasesRef.current.includes(item.id)) {
+      setReservationError('This item is still being removed. Please retry the stock release before adding it again.')
+      return Promise.resolve(false)
+    }
     return addItemToCart(item)
   }
 
@@ -118,12 +146,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
       : [...current, item]
   })
 
-  const removeItem = (id: string) => applyOptimistically(id, (current) => current.filter((item) => item.id !== id))
+  const removeItem = (id: string) => {
+    if (!pendingReleasesRef.current.includes(id)) {
+      commitPendingReleases([...pendingReleasesRef.current, id])
+    }
+    commitItems(itemsRef.current.filter((item) => item.id !== id))
+    return enqueueMutation(releasePendingProducts)
+  }
 
   const updateQuantity = (id: string, quantity: number) => applyOptimistically(id, (current) =>
     current.map((item) => item.id === id ? { ...item, quantity: Math.max(1, quantity) } : item))
 
   const retryReservations = () => enqueueMutation(async () => {
+    await releasePendingProducts()
     let next = itemsRef.current
     const productIds = [...new Set(next.map((item) => item.id))]
     for (const productId of productIds) {
@@ -133,8 +168,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
   })
 
   useEffect(() => {
-    if (itemsRef.current.length > 0 && getAuthToken()) void retryReservations()
-  }, [])
+    if ((itemsRef.current.length > 0 || pendingReleasesRef.current.length > 0) && getAuthToken()) void retryReservations()
+    const timer = window.setInterval(() => {
+      if (pendingReleasesRef.current.length > 0 && pendingMutations.current === 0 && getAuthToken()) {
+        void retryReservations()
+      }
+    }, 15000)
+    return () => window.clearInterval(timer)
+  }, [reservationToken])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -165,7 +206,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       items,
       reservationToken,
       reservationBusy,
-      reservationError,
+      reservationError: pendingReleases.length > 0
+        ? 'Item removed. Its stock release is pending; retrying automatically. Checkout is unavailable until it completes.'
+        : reservationError,
       addItem,
       removeItem,
       updateQuantity,

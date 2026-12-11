@@ -1,9 +1,12 @@
 import json
+import io
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 from app.services import creator_vendor_stock_operations as operations
+from app.services import vendor_creator_stock, zoho_creator
 from app.services.vendor_creator_stock import CreatorStockError
 
 
@@ -68,6 +71,29 @@ class CreatorVendorStockOperationTests(unittest.TestCase):
         self.assertEqual(json.loads(send.call_args.kwargs["data"]), {
             "data": {"Stock_Quantity": 3}, "skip_workflow": ["all"],
         })
+
+    def test_expired_creator_token_is_refreshed_once_and_request_retried(self):
+        error = HTTPError("https://example.test", 401, "Unauthorized", {}, io.BytesIO(b'{"code":1030}'))
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"code":3000,"data":[]}'
+        response.headers = {}
+        with patch.object(vendor_creator_stock, "_token", side_effect=["old", "new"]), \
+             patch.object(vendor_creator_stock, "_invalidate_token") as invalidate, \
+             patch.object(vendor_creator_stock.request, "urlopen", side_effect=[error, response]) as send:
+            result = vendor_creator_stock._request("https://example.test")
+        self.assertEqual(result["code"], 3000)
+        invalidate.assert_called_once_with("old")
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual(send.call_args.args[0].get_header("Authorization"), "Zoho-oauthtoken new")
+
+    def test_invalidating_an_old_token_does_not_expire_a_newer_token(self):
+        client = SimpleNamespace(access_token="new", token_expires_at=100)
+        with patch.object(zoho_creator, "_client", client):
+            zoho_creator._invalidate_token("old")
+            self.assertEqual(client.token_expires_at, 100)
+            zoho_creator._invalidate_token("new")
+            self.assertEqual(client.token_expires_at, 0)
 
     def test_return_job_queues_an_idempotent_stock_restock(self):
         job = {"order_item_id": "item", "lease_token": "lease", "attempts": 1}

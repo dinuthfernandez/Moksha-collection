@@ -5,6 +5,7 @@ export interface CartReservation {
   quantity: number
   expires_at: string | null
   stock_quantity: number
+  sync_pending?: boolean
 }
 
 export async function setCartReservation(cartId: string, productId: string, quantity: number) {

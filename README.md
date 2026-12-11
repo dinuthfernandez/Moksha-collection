@@ -113,6 +113,10 @@ reuses an active order-specific website contact without reactivating the old one
 Creator stock updates
 require report-update OAuth permission. Direct Creator edits can still race
 website stock updates; they are not a distributed transaction.
+Removed cart items stay removed if their stock release is temporarily blocked.
+The browser retries the release and blocks checkout until it is accepted;
+Creator synchronization continues in the stock worker and conflicts require
+staff review.
 
 For store visibility and deletion, apply `backend/sql/039_vendor_deletion_safety.sql`
 after migration 037. Store controls stay disabled until it is applied. This

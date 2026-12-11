@@ -48,17 +48,26 @@ def set_cart_product_reservation(cart_id: str, product_id: str, quantity: int) -
         reservation = result.data[0]
         invalidate_catalog()
         operation_id = reservation.get("operation_id")
+        sync_pending = False
         if operation_id:
             status = process_vendor_stock_operation(str(operation_id))
             if status == "conflict":
-                raise ReservationError("Vendor stock requires staff review before it can be reserved")
-            if status != "completed":
-                raise ReservationError("Vendor stock is being synchronized. Please wait and try again")
+                if quantity == 0:
+                    logger.error("Released cart reservation has a conflicting Creator stock operation %s", operation_id)
+                    sync_pending = True
+                else:
+                    raise ReservationError("Vendor stock requires staff review before it can be reserved")
+            elif status != "completed":
+                if quantity == 0:
+                    sync_pending = True
+                else:
+                    raise ReservationError("Vendor stock is being synchronized. Please wait and try again")
         return {
             "product_id": product_id,
             "quantity": int(reservation["reserved_quantity"]),
             "expires_at": reservation.get("expires_at"),
             "stock_quantity": int(reservation["stock_quantity"]),
+            "sync_pending": sync_pending,
         }
 
     client = _zoho_client()

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from ..config import get_settings
 from ..database import get_supabase
-from .zoho_creator import _token
+from .zoho_creator import _invalidate_token, _token
 
 logger = logging.getLogger(__name__)
 
@@ -30,29 +30,35 @@ def _request_with_cursor(
     url: str, *, data: bytes | None = None, content_type: str | None = None,
     cursor: str | None = None, method: str | None = None,
 ) -> tuple[dict, str | None]:
-    headers = {"Authorization": f"Zoho-oauthtoken {_token()}"}
-    if content_type:
-        headers["Content-Type"] = content_type
-    if cursor:
-        headers["record_cursor"] = cursor
-    req = request.Request(url, data=data, headers=headers, method=method or ("POST" if data is not None else "GET"))
-    try:
-        with request.urlopen(req, timeout=30) as response:
-            result = json.load(response)
-            next_cursor = response.headers.get("record_cursor")
-    except error.HTTPError as exc:
+    for attempt in range(2):
+        token = _token()
+        headers = {"Authorization": f"Zoho-oauthtoken {token}"}
+        if content_type:
+            headers["Content-Type"] = content_type
+        if cursor:
+            headers["record_cursor"] = cursor
+        req = request.Request(url, data=data, headers=headers, method=method or ("POST" if data is not None else "GET"))
         try:
-            result = json.load(exc)
-        except (ValueError, UnicodeDecodeError):
-            raise CreatorStockError(f"Creator returned HTTP {exc.code}") from exc
-        if exc.code == 400 and result.get("code") == 9280:
-            return {"code": 9280}, None
-        raise CreatorStockError(f"Creator returned HTTP {exc.code}, code {result.get('code')}") from exc
-    except (error.URLError, TimeoutError, ValueError) as exc:
-        raise CreatorStockError("Creator request failed or returned invalid JSON") from exc
-    if result.get("code") != 3000:
-        raise CreatorStockError(f"Creator returned code {result.get('code')}")
-    return result, next_cursor
+            with request.urlopen(req, timeout=30) as response:
+                result = json.load(response)
+                next_cursor = response.headers.get("record_cursor")
+        except error.HTTPError as exc:
+            try:
+                result = json.load(exc)
+            except (ValueError, UnicodeDecodeError):
+                raise CreatorStockError(f"Creator returned HTTP {exc.code}") from exc
+            if exc.code == 401 and result.get("code") == 1030 and attempt == 0:
+                _invalidate_token(token)
+                continue
+            if exc.code == 400 and result.get("code") == 9280:
+                return {"code": 9280}, None
+            raise CreatorStockError(f"Creator returned HTTP {exc.code}, code {result.get('code')}") from exc
+        except (error.URLError, TimeoutError, ValueError) as exc:
+            raise CreatorStockError("Creator request failed or returned invalid JSON") from exc
+        if result.get("code") != 3000:
+            raise CreatorStockError(f"Creator returned code {result.get('code')}")
+        return result, next_cursor
+    raise CreatorStockError("Creator authorization retry failed")
 
 
 def _request(url: str, *, data: bytes | None = None, content_type: str | None = None, method: str | None = None) -> dict:

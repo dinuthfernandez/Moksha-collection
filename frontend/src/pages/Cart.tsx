@@ -43,11 +43,9 @@ export default function Cart() {
       {reservationError && (
         <div className="cart-reservation-error" role="alert">
           <span>{reservationError}</span>
-          {items.length > 0 && (
-            <button type="button" className="btn btn-outline" onClick={() => void retryReservations()} disabled={reservationBusy}>
-              Retry reservation
-            </button>
-          )}
+          <button type="button" className="btn btn-outline" onClick={() => void retryReservations()} disabled={reservationBusy}>
+            Retry reservation
+          </button>
         </div>
       )}
 

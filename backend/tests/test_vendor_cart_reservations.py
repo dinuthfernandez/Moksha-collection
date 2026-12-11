@@ -37,6 +37,20 @@ class VendorCartReservationTests(unittest.TestCase):
                 with self.assertRaises(cart.ReservationError):
                     cart.set_cart_product_reservation("cart", "product", 2)
 
+    def test_release_is_confirmed_after_database_commits_even_if_creator_is_pending(self):
+        self.db.rpc.return_value.execute.return_value.data = [{
+            "operation_id": "operation", "reserved_quantity": 0, "expires_at": None, "stock_quantity": 4,
+        }]
+        for status in ("pending", "conflict"):
+            with self.subTest(status=status), \
+                 patch.object(cart, "get_supabase", return_value=self.db), \
+                 patch.object(cart, "get_settings", return_value=self.settings), \
+                 patch.object(cart, "invalidate_catalog"), \
+                 patch.object(cart, "process_vendor_stock_operation", return_value=status):
+                result = cart.set_cart_product_reservation("cart", "product", 0)
+                self.assertEqual(result["quantity"], 0)
+                self.assertTrue(result["sync_pending"])
+
     def test_main_product_continues_using_inventory_adjustment(self):
         self.product_query.data = [{"vendor_id": None}]
         self.db.rpc.return_value.execute.return_value.data = [{
