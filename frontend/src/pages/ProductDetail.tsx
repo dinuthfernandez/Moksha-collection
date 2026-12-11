@@ -16,12 +16,34 @@ import ProductQuantitySelector from '../components/ui/ProductQuantitySelector'
 import ProductGallery from '../components/ui/ProductGallery'
 import { TERMS_AND_CONDITIONS_SECTIONS } from '../data/policies'
 import type { Address, DeliveryRate, Product, ProductVariant } from '../types'
-import { formatSize, formatVariant } from '../utils/variant'
+import { formatSize } from '../utils/variant'
 import './ProductDetail.css'
 
 // Smallest-to-largest display order for the size picker; anything not listed
 // here (e.g. kids age-range sizes) is sorted after the known adult sizes.
 const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL']
+
+const COLOR_SWATCHES: Record<string, string> = {
+  mustard: '#d4a017', maroon: '#800020', navy: '#001f3f', 'navy blue': '#001f3f',
+  beige: '#d8c3a5', cream: '#fffdd0', offwhite: '#f5f5ef', 'off white': '#f5f5ef',
+  gold: '#d4af37', silver: '#c0c0c0', rose: '#e8a0a9', peach: '#ffcbad',
+  wine: '#722f37', olive: '#808000', teal: '#008080', lavender: '#b57edc',
+  'royal blue': '#4169e1', 'sky blue': '#87ceeb', 'baby pink': '#f4c2c2',
+  'bottle green': '#006a4e', burgundy: '#800020', mauve: '#b784a7', rust: '#b7410e',
+}
+
+function colorKey(color?: string | null) {
+  return color?.trim().toLocaleLowerCase() ?? ''
+}
+
+function colorSwatch(color: string) {
+  const key = colorKey(color)
+  if (Object.prototype.hasOwnProperty.call(COLOR_SWATCHES, key)) return COLOR_SWATCHES[key]
+  const candidate = key.replace(/[\s-]+/g, '')
+  if (/^(#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|[a-z]+)$/i.test(candidate) &&
+      typeof CSS !== 'undefined' && CSS.supports('color', candidate) && !['inherit', 'initial', 'unset', 'revert', 'transparent', 'currentcolor'].includes(candidate)) return candidate
+  return null
+}
 
 function sizeRank(size?: string | null) {
   const index = SIZE_ORDER.indexOf((size ?? '').toUpperCase())
@@ -68,6 +90,7 @@ export default function ProductDetail() {
   const [notFound, setNotFound] = useState(false)
   const [added, setAdded] = useState(false)
   const [quantity, setQuantity] = useState(1)
+  const [selection, setSelection] = useState<{ route: string; color: string | null; variantId: string | null } | null>(null)
   const [showFixedActions, setShowFixedActions] = useState(false)
   const inlineActionsRef = useRef<HTMLDivElement>(null)
   const [returnWindowDays, setReturnWindowDays] = useState(7)
@@ -198,9 +221,7 @@ export default function ProductDetail() {
 
   const weight = product.weight ? `${product.weight} ${product.weight_unit ?? ''}`.trim() : null
   const saved = isSaved(product.id)
-  const inStock = product.stock_quantity > 0
   const showSizeChart = product.category_slug !== 'accessories' && product.category_slug !== 'saree'
-  const maxQuantity = Math.max(0, product.stock_quantity)
   const deliveryRate = defaultAddress
     ? deliveryRates.find((rate) => rate.delivery_type === getAddressTier(defaultAddress.country_code))
     : undefined
@@ -222,9 +243,6 @@ export default function ProductDetail() {
       ].filter((line): line is string => Boolean(line?.trim()))
     : []
 
-  // Variants are sibling products sharing the same Zoho product group name (same
-  // design, different color/size). Each size/color combo is its own SKU, so
-  // they are listed together as one "Sizes & Colors" picker.
   const variants = product.variants ?? []
   const hasVariants = variants.length > 1
   const sortedVariants = hasVariants
@@ -232,17 +250,49 @@ export default function ProductDetail() {
         .slice()
         .sort((a, b) => (a.color ?? '').localeCompare(b.color ?? '') ||         sizeRank(a.size) - sizeRank(b.size) || kidsRank(a.kids_size) - kidsRank(b.kids_size))
             : [{ id: product.id, slug: product.slug, name: product.name, size: product.size, kids_size: product.kids_size, color: product.color, price: product.price, stock_quantity: product.stock_quantity, is_primary_variant: true } as ProductVariant]
-  const variantLabels = sortedVariants.map((variant) => formatVariant(variant) || variant.name)
+  const availableVariants = sortedVariants.filter((variant) => variant.stock_quantity > 0)
+  const hasColors = sortedVariants.some((variant) => Boolean(colorKey(variant.color)))
+  const hasSizes = sortedVariants.some((variant) => Boolean(formatSize(variant)))
+  const requiresSelection = hasVariants || hasColors || hasSizes
+  const routeKey = slug ?? id ?? ''
+  const currentSelection = selection?.route === routeKey ? selection : null
+  const colors = new Map<string, ProductVariant>()
+  for (const variant of availableVariants) {
+    const key = colorKey(variant.color)
+    if (!colors.has(key)) colors.set(key, variant)
+  }
+  const visibleVariants = availableVariants.filter((variant) =>
+    !hasColors || (currentSelection?.color != null && colorKey(variant.color) === currentSelection.color),
+  )
+  const routeMatches = slug ? product.slug === slug : !id || product.id === id
+  const selectionReady = routeMatches && (!requiresSelection || currentSelection?.variantId === product.id)
+  const inStock = selectionReady && product.stock_quantity > 0
+  const maxQuantity = inStock ? product.stock_quantity : 0
+  const priceOptions = hasColors && currentSelection?.color != null ? visibleVariants : availableVariants
+  const optionLabels = visibleVariants.map((variant) => formatSize(variant) || (hasSizes ? 'Standard' : variant.name))
   const labelCounts = new Map<string, number>()
-  for (const label of variantLabels) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
-  const hasVariantAttributes = sortedVariants.some((variant) => Boolean(formatVariant(variant)))
+  for (const label of optionLabels) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
 
-  const goToVariant = (variant: ProductVariant) => {
-    if (variant.slug === product.slug) return
-    navigate(`/product/${variant.slug}`, { replace: true })
+  const selectVariant = (variant: ProductVariant, color: string | null) => {
+    setQuantity(1)
+    setAdded(false)
+    setSelection({ route: variant.slug === product.slug ? routeKey : variant.slug, color, variantId: variant.id })
+    if (variant.slug !== product.slug) navigate(`/product/${variant.slug}`, { replace: true })
+  }
+
+  const selectColor = (color: string) => {
+    const matching = availableVariants.filter((variant) => colorKey(variant.color) === color)
+    if (matching.length === 1 && !formatSize(matching[0])) {
+      selectVariant(matching[0], color)
+      return
+    }
+    setQuantity(1)
+    setAdded(false)
+    setSelection({ route: routeKey, color, variantId: null })
   }
 
   const handleAddToCart = async () => {
+    if (!inStock || reservationBusy) return
     const reserved = await addItem({
       id: product.id,
       name: product.name,
@@ -286,39 +336,47 @@ export default function ProductDetail() {
             <strong>{reviewSummary.average_rating.toFixed(1)}</strong>
             <span>{reviewSummary.total} {reviewSummary.total === 1 ? 'review' : 'reviews'}</span>
           </div>
-          <p className="product-detail-price"><PriceTag price={product.price} originalPrice={product.original_price} /></p>
-          <p className={`product-detail-stock ${inStock ? 'in-stock' : 'out-of-stock'}`}>
-            {inStock ? `In Stock (${product.stock_quantity} available)` : 'Out of Stock'}
+          <p className="product-detail-price">{!selectionReady && priceOptions.length
+            ? <>From <PriceTag price={Math.min(...priceOptions.map((variant) => Number(variant.price)))} /></>
+            : <PriceTag price={product.price} originalPrice={product.original_price} />}</p>
+          <p className={`product-detail-stock ${inStock ? 'in-stock' : availableVariants.length && !selectionReady ? '' : 'out-of-stock'}`}>
+            {inStock ? `In Stock (${product.stock_quantity} available)` : availableVariants.length && !selectionReady ? 'Select an available option' : 'Out of Stock'}
           </p>
 
-          {(hasVariants || product.size || product.color) && (
+          {requiresSelection && (
             <div className="product-detail-variants">
-              <div className="product-detail-variant-group">
-                <span className="product-detail-variant-label">
-                  {hasVariantAttributes ? 'Sizes & Colors' : 'Options'}:{' '}
-                  <strong>{formatVariant(product) || (hasVariants ? product.name : '')}</strong>
-                </span>
-                <div className="product-detail-variant-options">
-                  {sortedVariants.map((variant, index) => {
-                    const baseLabel = variantLabels[index]
-                    const label = (labelCounts.get(baseLabel) ?? 0) > 1
-                      ? `${baseLabel} (${variant.zoho_sku || variant.product_code || `Option ${index + 1}`})`
-                      : baseLabel
-                    return (
-                      <button
-                        key={variant.id}
-                        type="button"
-                        disabled={variant.stock_quantity <= 0}
-                        className={`product-detail-variant-chip ${variant.slug === product.slug ? 'is-selected' : ''}`}
-                        onClick={() => goToVariant(variant)}
-                        title={variant.stock_quantity <= 0 ? 'Out of stock' : `${variant.stock_quantity} available`}
-                      >
-                        {label}
+              {hasColors && (
+                <div className="product-detail-variant-group" role="group" aria-label="Available colors">
+                  <span className="product-detail-variant-label">Color: <strong>{currentSelection?.color != null ? colors.get(currentSelection.color)?.color?.trim() || 'Not specified' : 'Choose a color'}</strong></span>
+                  <div className="product-detail-variant-options">
+                    {[...colors.entries()].map(([key, variant]) => {
+                      const color = variant.color?.trim() || 'Not specified'
+                      const swatch = colorSwatch(color)
+                      return <button key={key} type="button" disabled={!routeMatches || reservationBusy} className={`product-detail-color-option ${currentSelection?.color === key ? 'is-selected' : ''}`} aria-pressed={currentSelection?.color === key} onClick={() => selectColor(key)}>
+                        <span className="product-detail-color-swatch" style={swatch ? { backgroundColor: swatch } : undefined} aria-hidden="true">
+                          {!swatch && (variant.image_url ? <img src={variant.image_url} alt="" /> : '?')}
+                        </span>
+                        <span>{color}</span>
                       </button>
-                    )
-                  })}
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
+              {(!hasColors || currentSelection?.color != null) && visibleVariants.length > 0 &&
+                (hasSizes || !hasColors || visibleVariants.length > 1) && (
+                <div className="product-detail-variant-group" role="group" aria-label={hasSizes ? 'Available sizes' : 'Available options'}>
+                  <span className="product-detail-variant-label">{hasSizes ? 'Size' : 'Option'}: <strong>{selectionReady ? formatSize(product) || (hasSizes ? 'Standard' : product.name) : 'Choose an option'}</strong></span>
+                  <div className="product-detail-variant-options">
+                    {visibleVariants.map((variant, index) => {
+                      const baseLabel = optionLabels[index]
+                      const label = (labelCounts.get(baseLabel) ?? 0) > 1
+                        ? `${baseLabel} (${variant.zoho_sku || variant.product_code || `Option ${index + 1}`})`
+                        : baseLabel
+                      return <button key={variant.id} type="button" disabled={!routeMatches || reservationBusy} className={`product-detail-variant-chip ${currentSelection?.variantId === variant.id ? 'is-selected' : ''}`} aria-pressed={currentSelection?.variantId === variant.id} onClick={() => selectVariant(variant, currentSelection?.color ?? null)} title={`${variant.stock_quantity} available`}>{label}</button>
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -362,7 +420,7 @@ export default function ProductDetail() {
             aria-label="Product actions"
             aria-hidden={showFixedActions}
           >
-              <ProductQuantitySelector quantity={quantity} max={maxQuantity} onChange={setQuantity} />
+              {selectionReady ? <ProductQuantitySelector quantity={quantity} max={maxQuantity} onChange={setQuantity} /> : <p className="product-detail-selection-hint">Choose an available option first.</p>}
               <button className="btn btn-primary product-detail-add-btn" onClick={handleAddToCart} disabled={!inStock || reservationBusy} tabIndex={showFixedActions ? -1 : 0}>
                 <ShoppingBag size={18} />
                 {added ? 'Added to Cart' : 'Add to Cart'}
@@ -514,8 +572,8 @@ export default function ProductDetail() {
         aria-label="Product actions"
         aria-hidden={!showFixedActions}
       >
-        <ProductQuantitySelector quantity={quantity} max={maxQuantity} onChange={setQuantity} />
-        <button className="btn btn-primary product-detail-add-btn" onClick={handleAddToCart} disabled={!inStock} tabIndex={showFixedActions ? 0 : -1}>
+        {selectionReady ? <ProductQuantitySelector quantity={quantity} max={maxQuantity} onChange={setQuantity} /> : <p className="product-detail-selection-hint">Choose an available option first.</p>}
+        <button className="btn btn-primary product-detail-add-btn" onClick={handleAddToCart} disabled={!inStock || reservationBusy} tabIndex={showFixedActions ? 0 : -1}>
           <ShoppingBag size={18} />
           {added ? 'Added to Cart' : 'Add to Cart'}
         </button>
