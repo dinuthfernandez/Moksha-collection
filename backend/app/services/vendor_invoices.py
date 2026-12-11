@@ -45,7 +45,9 @@ def process_vendor_invoice() -> bool:
         else:
             invoice = client.find_invoice_by_number(expected_number)
         if invoice is None and not should_void:
-            contact_id = client.get_or_create_contact_id(build_online_customer_contact_name(order["customer_name"]))
+            contact_id = client.get_or_create_vendor_invoice_contact_id(
+                build_online_customer_contact_name(order["customer_name"]), order_id
+            )
             invoice = client.create_invoice(
                 contact_id=contact_id, line_items=job["line_items"],
                 customer_name=order["customer_name"], phone=order["phone"], email=order.get("email"),

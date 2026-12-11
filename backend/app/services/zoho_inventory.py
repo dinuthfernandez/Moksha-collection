@@ -335,6 +335,31 @@ class ZohoInventoryClient:
     def get_or_create_contact_id(self, contact_name: str) -> str:
         return self.find_contact_id_by_name(contact_name) or self.create_contact(contact_name)
 
+    def get_or_create_vendor_invoice_contact_id(self, contact_name: str, order_id: str) -> str:
+        def find(name: str) -> dict[str, Any] | None:
+            result = self._request_json("/contacts", {
+                "organization_id": self.organization_id, "contact_name": name,
+            })
+            contacts = result.get("contacts")
+            if not isinstance(contacts, list):
+                raise RuntimeError("Zoho returned an invalid contact search result")
+            matches = [contact for contact in contacts if contact.get("contact_name") == name]
+            if len(matches) > 1:
+                raise RuntimeError("Multiple matching Zoho customer contacts require review")
+            return matches[0] if matches else None
+
+        contact = find(contact_name)
+        if contact is None:
+            return self.create_contact(contact_name)
+        if contact.get("status") == "inactive":
+            contact_name = f"Website Order {order_id}"
+            contact = find(contact_name)
+            if contact is None:
+                return self.create_contact(contact_name)
+        if contact.get("status") != "active" or not contact.get("contact_id"):
+            raise RuntimeError("Zoho customer contact is not active or has no ID")
+        return str(contact["contact_id"])
+
     def void_invoice(self, invoice_id: str) -> None:
         self._request_json(
             f"/invoices/{invoice_id}/status/void",

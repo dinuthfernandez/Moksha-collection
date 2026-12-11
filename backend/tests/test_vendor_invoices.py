@@ -26,7 +26,7 @@ class VendorInvoiceTests(unittest.TestCase):
         self.db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [self.order]
         self.db.table.return_value.select.return_value.eq.return_value.execute.return_value.data = [{"return_status": "none"}]
         self.client.find_invoice_by_number.return_value = None
-        self.client.get_or_create_contact_id.return_value = "contact"
+        self.client.get_or_create_vendor_invoice_contact_id.return_value = "contact"
         self.client.create_invoice.return_value = {"invoice_id": "123", "invoice_number": self.number}
         self.settings = SimpleNamespace(zoho_client_id="id", zoho_client_secret="secret",
                                         zoho_refresh_token="token", zoho_organization_id="org")
@@ -39,6 +39,9 @@ class VendorInvoiceTests(unittest.TestCase):
 
     def test_creates_invoice_with_stable_unique_number(self):
         self.assertTrue(self.run_job())
+        self.client.get_or_create_vendor_invoice_contact_id.assert_called_once_with(
+            "Online Customer (Test)", self.order_id
+        )
         self.assertEqual(self.client.create_invoice.call_args.kwargs["invoice_number"], self.number)
         self.client.email_invoice.assert_called_once_with("123", "customer@example.com")
         finished = self.db.rpc.call_args.args[1]
@@ -68,6 +71,46 @@ class VendorInvoiceTests(unittest.TestCase):
         self.assertTrue(self.run_job())
         self.client.create_invoice.assert_not_called()
         self.assertEqual(self.db.rpc.call_args.args[1]["p_invoice_id"], "123")
+
+    def test_inactive_customer_uses_a_separate_order_contact(self):
+        client = zoho_inventory.ZohoInventoryClient("id", "secret", "token", "org")
+        name = "Online Customer (Test)"
+        with patch.object(client, "_request_json", side_effect=[
+            {"contacts": [{"contact_name": name, "contact_id": "inactive", "status": "inactive"}]},
+            {"contacts": []},
+            {"contact": {"contact_id": "replacement"}},
+        ]) as request:
+            contact_id = client.get_or_create_vendor_invoice_contact_id(name, self.order_id)
+        self.assertEqual(contact_id, "replacement")
+        self.assertEqual(request.call_args.kwargs["json_body"]["contact_name"], f"Website Order {self.order_id}")
+
+    def test_existing_active_customer_is_reused(self):
+        client = zoho_inventory.ZohoInventoryClient("id", "secret", "token", "org")
+        name = "Online Customer (Test)"
+        with patch.object(client, "_request_json", return_value={
+            "contacts": [{"contact_name": name, "contact_id": "active", "status": "active"}],
+        }) as request:
+            self.assertEqual(client.get_or_create_vendor_invoice_contact_id(name, self.order_id), "active")
+        self.assertEqual(request.call_count, 1)
+
+    def test_retry_reuses_active_order_contact(self):
+        client = zoho_inventory.ZohoInventoryClient("id", "secret", "token", "org")
+        name = "Online Customer (Test)"
+        with patch.object(client, "_request_json", side_effect=[
+            {"contacts": [{"contact_name": name, "contact_id": "inactive", "status": "inactive"}]},
+            {"contacts": [{"contact_name": f"Website Order {self.order_id}", "contact_id": "replacement", "status": "active"}]},
+        ]):
+            self.assertEqual(client.get_or_create_vendor_invoice_contact_id(name, self.order_id), "replacement")
+
+    def test_inactive_replacement_is_not_used_or_reactivated(self):
+        client = zoho_inventory.ZohoInventoryClient("id", "secret", "token", "org")
+        name = "Online Customer (Test)"
+        with patch.object(client, "_request_json", side_effect=[
+            {"contacts": [{"contact_name": name, "contact_id": "inactive", "status": "inactive"}]},
+            {"contacts": [{"contact_name": f"Website Order {self.order_id}", "contact_id": "replacement", "status": "inactive"}]},
+        ]) as request, self.assertRaises(RuntimeError):
+            client.get_or_create_vendor_invoice_contact_id(name, self.order_id)
+        self.assertEqual(request.call_count, 2)
 
     def test_cancelled_order_does_not_create_new_invoice(self):
         self.order["status"] = "cancelled"

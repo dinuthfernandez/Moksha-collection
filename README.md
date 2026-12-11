@@ -108,6 +108,8 @@ cancellation/return restocks, and invoice retries; the admin vendor page shows
 pending conflicts and invoice issues for recovery. Vendor invoices are emailed
 to the customer's account email with the PDF attachment; a missing address or
 Zoho delivery failure remains visible as a retryable admin invoice issue.
+If a matching Zoho customer contact is inactive, the invoice worker creates or
+reuses an active order-specific website contact without reactivating the old one.
 Creator stock updates
 require report-update OAuth permission. Direct Creator edits can still race
 website stock updates; they are not a distributed transaction.
