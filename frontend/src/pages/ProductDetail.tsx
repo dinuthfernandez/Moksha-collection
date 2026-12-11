@@ -239,7 +239,7 @@ export default function ProductDetail() {
 
   const goToVariant = (variant: ProductVariant) => {
     if (variant.slug === product.slug) return
-    navigate(`/product/${variant.slug}`)
+    navigate(`/product/${variant.slug}`, { replace: true })
   }
 
   const handleAddToCart = async () => {

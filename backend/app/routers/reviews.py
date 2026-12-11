@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from ..database import get_supabase
 from ..deps import get_current_customer
 from ..schemas import ProductReviewIn, ProductReviewListOut, ProductReviewOut
+from ..services.product_reviews import review_summaries, vendor_review_products
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
@@ -14,22 +15,32 @@ def list_product_reviews(
     offset: int = Query(default=0, ge=0),
 ):
     supabase = get_supabase()
+    product_rows = (
+        supabase.table("products").select("vendor_id,creator_request_id")
+        .eq("id", product_id).limit(1).execute().data or []
+    )
+    product = product_rows[0] if product_rows else {}
+    product_ids = [product_id]
+    if product.get("vendor_id") and product.get("creator_request_id"):
+        siblings = vendor_review_products(supabase, product["vendor_id"], product["creator_request_id"])
+        product_ids = list({product_id, *(row["id"] for row in siblings)})
     result = (
         supabase.table("product_reviews")
         .select("id,product_id,reviewer_name,rating,comment,created_at", count="exact")
-        .eq("product_id", product_id)
+        .in_("product_id", product_ids)
         .order("created_at", desc=True)
+        .order("id", desc=True)
         .range(offset, offset + limit - 1)
         .execute()
     )
-    summary_result = (
-        supabase.table("product_review_summaries")
-        .select("total,average_rating")
-        .eq("product_id", product_id)
-        .limit(1)
-        .execute()
-    )
-    summary = summary_result.data[0] if summary_result.data else {"total": 0, "average_rating": 0}
+    if product.get("vendor_id") and product.get("creator_request_id"):
+        summary = review_summaries(supabase, {product_id: product_ids})[product_id]
+    else:
+        summary_rows = (
+            supabase.table("product_review_summaries").select("total,average_rating")
+            .eq("product_id", product_id).limit(1).execute().data or []
+        )
+        summary = summary_rows[0] if summary_rows else {"total": 0, "average_rating": 0}
     return {
         "items": result.data or [],
         "total": int(summary.get("total") or 0),

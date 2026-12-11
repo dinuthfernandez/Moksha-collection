@@ -21,6 +21,7 @@ from ..security import create_vendor_token, hash_password, verify_password
 from ..services.product_images import compress_image
 from ..services.creator_vendor_stock_operations import process_vendor_stock_operation
 from ..services.cache import invalidate_catalog
+from ..services.product_reviews import review_summaries, vendor_review_products
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["vendors"])
@@ -409,7 +410,22 @@ def public_store(vendor_id: UUID):
     rows = db.table("vendors").select("id,store_name,description,logo_url,categories").eq("id", str(vendor_id)).eq("is_active", True).limit(1).execute().data or []
     if not rows:
         raise HTTPException(404, "Store not found")
-    products = db.table("products").select("id,name,slug,price,image_url,stock_quantity").eq("vendor_id", str(vendor_id)).eq("is_active", True).eq("is_primary_variant", True).order("created_at", desc=True).execute().data or []
+    products = db.table("products").select("id,name,slug,price,image_url,stock_quantity,creator_request_id").eq("vendor_id", str(vendor_id)).eq("is_active", True).eq("is_primary_variant", True).order("created_at", desc=True).execute().data or []
+    if products:
+        siblings = vendor_review_products(db, str(vendor_id))
+        groups = {}
+        for product in products:
+            key = f"request:{product['creator_request_id']}" if product.get("creator_request_id") else f"product:{product['id']}"
+            groups.setdefault(key, []).append(product["id"])
+        for sibling in siblings:
+            key = f"request:{sibling['creator_request_id']}" if sibling.get("creator_request_id") else f"product:{sibling['id']}"
+            if key in groups and sibling["id"] not in groups[key]:
+                groups[key].append(sibling["id"])
+        summaries = review_summaries(db, groups)
+        for product in products:
+            request_id = product.pop("creator_request_id", None)
+            key = f"request:{request_id}" if request_id else f"product:{product['id']}"
+            product["review_summary"] = summaries[key]
     return {"store": rows[0], "products": products}
 
 

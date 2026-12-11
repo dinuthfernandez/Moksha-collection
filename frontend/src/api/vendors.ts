@@ -23,6 +23,9 @@ export interface Product {
   image_url: string | null
   stock_quantity: number
 }
+export interface StoreProduct extends Product {
+  review_summary?: { total: number; average_rating: number }
+}
 export interface VendorDashboardData {
   vendor: Store
   visits: VisitStats
@@ -131,7 +134,7 @@ export function retryAdminVendorStockConflict(id: string) {
   return adminApi.post<{ status: 'pending' }>(`/admin/vendor-stock-issues/${encodeURIComponent(id)}/retry`)
 }
 export function getStores() { return request<Store[]>('/stores') }
-export function getStore(id: string) { return request<{ store: Store; products: Product[] }>(`/stores/${encodeURIComponent(id)}`) }
+export function getStore(id: string) { return request<{ store: Store; products: StoreProduct[] }>(`/stores/${encodeURIComponent(id)}`) }
 export function recordStoreVisit(id: string, sessionId: string) {
   return request<{ recorded: boolean }>(`/stores/${encodeURIComponent(id)}/visits`, { method: 'POST', body: JSON.stringify({ session_id: sessionId }) })
 }

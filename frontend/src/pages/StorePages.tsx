@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { getStore, getStores, recordStoreVisit, type Product, type Store, type StoreCategory } from '../api/vendors'
+import { Star } from 'lucide-react'
+import { getStore, getStores, recordStoreVisit, type StoreProduct, type Store, type StoreCategory } from '../api/vendors'
 import './Vendor.css'
 
 const collections: Record<StoreCategory, { title: string; house: string; path: string; logo: string }> = {
@@ -40,7 +41,7 @@ function visitSession() {
 
 export function StorePage() {
   const { id } = useParams()
-  const [data, setData] = useState<{ store: Store; products: Product[] } | null>(null)
+  const [data, setData] = useState<{ store: Store; products: StoreProduct[] } | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     if (!id) return
@@ -56,6 +57,6 @@ export function StorePage() {
   return <div className="vendor-store-page container">{error ? <p className="vendor-error" role="alert">{error}</p> : !data ? <p>Loading store…</p> : <>
     <div className="vendor-public-hero"><img src={data.store.logo_url} alt="" /><div><span className="vendor-eyebrow">Moksha partner</span><h1>{data.store.store_name}</h1><p>{data.store.description}</p></div></div>
     <h2>Shop the collection</h2>
-    {data.products.length ? <div className="vendor-store-grid">{data.products.map((product) => <Link to={`/product/${product.slug}`} className="vendor-store-card" key={product.id}>{product.image_url && <img className="vendor-public-product" src={product.image_url} alt="" />}<h3>{product.name}</h3><p>{Number(product.price).toFixed(3)} BHD</p></Link>)}</div> : <p className="vendor-empty">This store has no live products yet.</p>}
+    {data.products.length ? <div className="vendor-store-grid">{data.products.map((product) => <Link to={`/product/${product.slug}`} className="vendor-store-card" key={product.id}>{product.image_url && <img className="vendor-public-product" src={product.image_url} alt="" />}<h3>{product.name}</h3><p>{Number(product.price).toFixed(3)} BHD</p><div className="vendor-product-rating">{!product.review_summary ? <span>Reviews unavailable</span> : product.review_summary.total ? <><Star size={16} fill="currentColor" aria-hidden="true" /><span>{product.review_summary.average_rating.toFixed(1)} out of 5 ({product.review_summary.total} {product.review_summary.total === 1 ? 'review' : 'reviews'})</span></> : <span>No reviews yet</span>}</div></Link>)}</div> : <p className="vendor-empty">This store has no live products yet.</p>}
   </>}</div>
 }

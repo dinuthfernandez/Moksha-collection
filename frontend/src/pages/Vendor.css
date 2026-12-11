@@ -72,6 +72,7 @@
 .vendor-public-hero { justify-content: start; background: #fff; border: 1px solid var(--vendor-border); padding: 30px; border-radius: 20px; }
 .vendor-public-hero img { width: 120px; height: 120px; object-fit: contain; }
 .vendor-public-product { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 12px; }
+.vendor-product-rating { display: flex; align-items: center; gap: 5px; color: var(--vendor-accent); font-size: .85rem; }
 
 :root[data-theme='dark'] :is(.vendor-admin, .vendor-store-page) {
   --vendor-ink: #faf7f2;

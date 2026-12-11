@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Search, Clock, X, Tag, ShoppingBag } from 'lucide-react'
 import { getSearchSuggestions, type SearchSuggestion } from '../../api/categories'
 import './SearchBox.css'
@@ -35,6 +35,7 @@ interface Row {
 
 export default function SearchBox({ initialValue = '' }: { initialValue?: string }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const [value, setValue] = useState(initialValue)
   const [open, setOpen] = useState(false)
   const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([])
@@ -86,7 +87,7 @@ export default function SearchBox({ initialValue = '' }: { initialValue?: string
     setValue(q)
     setOpen(false)
     setActive(-1)
-    navigate(`/search?q=${encodeURIComponent(q)}`)
+    navigate(`/search?q=${encodeURIComponent(q)}`, { replace: location.pathname === '/search' })
   }
 
   const choose = (row: Row) => {

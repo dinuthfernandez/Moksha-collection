@@ -86,21 +86,21 @@ export default function SearchResults() {
     if (min !== undefined) next.set('min_price', String(min))
     if (max !== undefined) next.set('max_price', String(max))
     setFilterError('')
-    setSearchParams(next)
+    setSearchParams(next, { replace: true })
   }
 
   const clearFilters = () => {
     setMinimum('')
     setMaximum('')
     setFilterError('')
-    setSearchParams(query ? { q: query } : {})
+    setSearchParams(query ? { q: query } : {}, { replace: true })
   }
 
   const goToPage = (nextPage: number) => {
     if (nextPage < 1 || nextPage > totalPages || nextPage === page) return
     const next = new URLSearchParams(searchParams)
     next.set('page', String(nextPage))
-    setSearchParams(next)
+    setSearchParams(next, { replace: true })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 

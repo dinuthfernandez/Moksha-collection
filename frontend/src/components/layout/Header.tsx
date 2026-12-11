@@ -73,7 +73,7 @@ export default function Header() {
     setMenuOpen(false)
     searchInputRef.current?.blur()
     setSearchOpen(false)
-    navigate(`/search?q=${encodeURIComponent(query)}`)
+    navigate(`/search?q=${encodeURIComponent(query)}`, { replace: location.pathname === '/search' })
   }
 
   const toggleSearch = () => {

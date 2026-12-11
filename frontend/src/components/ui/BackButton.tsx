@@ -11,8 +11,8 @@ export default function BackButton({ fallbackTo, fixedBelowHeader = false }: Bac
   const navigate = useNavigate()
 
   const goBack = () => {
-    if (window.history.length > 1) navigate(-1)
-    else navigate(fallbackTo)
+    if (typeof window.history.state?.idx === 'number' && window.history.state.idx > 0) navigate(-1)
+    else navigate(fallbackTo, { replace: true })
   }
 
   return (
