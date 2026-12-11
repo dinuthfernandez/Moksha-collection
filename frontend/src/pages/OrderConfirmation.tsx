@@ -159,7 +159,14 @@ export default function OrderConfirmation() {
           <ul>
             {items.map((item) => (
               <li key={`${item.id}-${item.size}-${item.color}`}>
-                <span>{withVariant(item.name, item)} × {item.quantity}</span>
+                <div className="checkout-item-details">
+                  <div className="checkout-item-image">
+                    {item.image_url
+                      ? <img src={item.image_url} alt="" loading="lazy" decoding="async" />
+                      : <span className="mc-mark" aria-hidden="true">mc</span>}
+                  </div>
+                  <span>{withVariant(item.name, item)} × {item.quantity}</span>
+                </div>
                 <strong>{(item.price * item.quantity).toFixed(3)} BHD</strong>
               </li>
             ))}

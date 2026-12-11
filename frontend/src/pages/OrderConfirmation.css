@@ -34,8 +34,38 @@
 .order-confirmation-items ul li {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   font-size: 0.88rem;
   color: var(--color-crystal-silver);
+}
+
+.checkout-item-details {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.checkout-item-image {
+  display: grid;
+  place-items: center;
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-onyx-soft);
+}
+
+.checkout-item-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.order-confirmation-items ul li > strong {
+  flex-shrink: 0;
 }
 
 .order-confirmation-items label {
