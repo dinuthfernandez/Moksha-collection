@@ -20,9 +20,9 @@ def load_order_items(supabase, order_id: str) -> list[dict]:
     return [
         {
             **item,
-                    "size": display_size(attributes.get(item.get("product_id"), {}).get("size"), attributes.get(item.get("product_id"), {}).get("kids_size")),
-            "color": attributes.get(item.get("product_id"), {}).get("color"),
-            "product_code": attributes.get(item.get("product_id"), {}).get("product_code"),
+            "size": display_size(attributes.get(item.get("product_id"), {}).get("size") or item.get("deleted_vendor_size"), attributes.get(item.get("product_id"), {}).get("kids_size") or item.get("deleted_vendor_kids_size")),
+            "color": attributes.get(item.get("product_id"), {}).get("color") or item.get("deleted_vendor_color"),
+            "product_code": attributes.get(item.get("product_id"), {}).get("product_code") or item.get("deleted_vendor_product_code"),
         }
         for item in items
     ]

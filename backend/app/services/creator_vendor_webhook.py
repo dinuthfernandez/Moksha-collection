@@ -9,6 +9,7 @@ from ..database import get_supabase
 from .cache import invalidate_catalog
 from .creator_vendor_products import prepare_creator_vendor_product, write_creator_website_product_id
 from .vendor_creator_stock import CreatorStockError, _base_url, _request, _request_with_cursor
+from .vendor_management_schema import vendor_management_ready
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,14 @@ def process_creator_vendor_event() -> bool:
     record_id = job["creator_record_id"]
     token = job["lease_token"]
     snapshot_committed = False
+    postprocessing_started = False
     try:
+        if vendor_management_ready(db):
+            postprocessing_started = db.rpc("start_creator_vendor_postprocessing", {
+                "p_record_id": record_id, "p_token": token,
+            }).execute().data is True
+            if not postprocessing_started:
+                raise CreatorStockError("Snapshot is unavailable or its vendor is being deleted")
         record = fetch_creator_record(record_id)
         product = prepare_creator_vendor_product(db, record) if get_settings().creator_vendor_product_sync_enabled else None
         rpc_name = "complete_creator_vendor_product_snapshot" if product is not None else "complete_creator_vendor_snapshot"
@@ -88,6 +96,11 @@ def process_creator_vendor_event() -> bool:
         result = query.execute()
         if not result.data:
             logger.error("Could not record Creator snapshot failure for record %s; lease may have expired", record_id)
+    finally:
+        if postprocessing_started and db.rpc("finish_creator_vendor_postprocessing", {
+            "p_record_id": record_id, "p_token": token,
+        }).execute().data is not True:
+            logger.error("Could not release Creator postprocessing lease for record %s", record_id)
     return True
 
 

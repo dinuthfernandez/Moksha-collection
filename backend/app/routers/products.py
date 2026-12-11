@@ -164,6 +164,8 @@ def list_products(
         query = query.gt("stock_quantity", 0) if in_stock else query.lte("stock_quantity", 0)
         if active_only:
             query = query.eq("is_active", True)
+        else:
+            query = query.or_("vendor_id.is.null,is_active.eq.true")
         if category:
             query = query.eq("category_slug", category)
         if vendor_id:

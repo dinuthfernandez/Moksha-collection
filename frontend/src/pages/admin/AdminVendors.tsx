@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { createAdminVendor, getAdminVendors, imageData, type AdminVendor, type StoreCategory } from '../../api/vendors'
+import { createAdminVendor, deleteAdminVendor, getAdminVendors, imageData, setAdminVendorVisibility, type AdminVendor, type StoreCategory } from '../../api/vendors'
 import VisitsChart from '../../components/vendor/VisitsChart'
 import '../Vendor.css'
 import './AdminVendorRequests.css'
@@ -19,6 +19,7 @@ export default function AdminVendors() {
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [storeBusy, setStoreBusy] = useState<string | null>(null)
 
   async function load() {
     try { setVendors(await getAdminVendors()) }
@@ -26,6 +27,11 @@ export default function AdminVendors() {
     finally { setLoading(false) }
   }
   useEffect(() => { void load() }, [])
+  useEffect(() => {
+    if (!vendors.some((vendor) => vendor.is_deleting)) return
+    const timer = window.setInterval(() => { void load() }, 15000)
+    return () => window.clearInterval(timer)
+  }, [vendors])
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -40,6 +46,27 @@ export default function AdminVendors() {
       await load()
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not create vendor') }
     finally { setBusy(false) }
+  }
+
+  async function visibility(vendor: AdminVendor) {
+    setError(''); setMessage(''); setStoreBusy(vendor.id)
+    try {
+      await setAdminVendorVisibility(vendor.id, !vendor.is_visible)
+      setMessage(vendor.is_visible ? 'Store hidden from customers.' : 'Store visible to customers.')
+      await load()
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not change store visibility') }
+    finally { setStoreBusy(null) }
+  }
+
+  async function remove(vendor: AdminVendor) {
+    if (!window.confirm(`Permanently delete ${vendor.store_name} and its Creator stock records? Customer orders and invoices will be kept. This cannot be undone.`)) return
+    setError(''); setMessage(''); setStoreBusy(vendor.id)
+    try {
+      const result = await deleteAdminVendor(vendor.id)
+      setMessage(result.status === 'deleted' ? 'Store deleted. Orders and invoices were kept.' : 'Deletion started. The hidden store will be removed after the safety wait.')
+      await load()
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not delete the store') }
+    finally { setStoreBusy(null) }
   }
 
   return <div className="vendor-admin">
@@ -59,6 +86,6 @@ export default function AdminVendors() {
         <button className="vendor-button" disabled={busy}>{busy ? 'Creating…' : 'Create vendor account'}</button>
       </form>
     </section>
-    <section><h2>Vendor stores</h2>{loading ? <p>Loading vendors…</p> : vendors.length === 0 ? <p>No vendors created yet.</p> : vendors.map((vendor) => <article className="vendor-admin-store" key={vendor.id}><div className="vendor-store-title"><img src={vendor.logo_url} alt="" /><div><h3>{vendor.store_name}</h3><p>{vendor.username} · {vendor.categories.join(', ')}</p></div></div><VisitsChart stats={vendor.visits} /></article>)}</section>
+    <section><h2>Vendor stores</h2>{loading ? <p>Loading vendors…</p> : vendors.length === 0 ? <p>No vendors created yet.</p> : vendors.map((vendor) => <article className="vendor-admin-store" key={vendor.id}><div className="vendor-store-title"><img src={vendor.logo_url} alt="" /><div><h3>{vendor.store_name}</h3><p>{vendor.username} · {vendor.categories.join(', ')} · {vendor.is_deleting ? 'Deletion in progress' : vendor.is_visible ? 'Visible' : 'Hidden'}</p></div></div>{!vendor.management_available && <p className="vendor-error">Store controls require database migration 039.</p>}{vendor.deletion_error && <p className="vendor-error">Deletion needs attention. It will retry automatically; contact an administrator if it continues to fail.</p>}<div className="vendor-store-actions"><button type="button" className="vendor-button" disabled={storeBusy !== null || vendor.is_deleting || !vendor.management_available} onClick={() => void visibility(vendor)}>{vendor.is_visible ? 'Hide store' : 'Show store'}</button><button type="button" className="vendor-button vendor-delete-button" disabled={storeBusy !== null || !vendor.management_available} onClick={() => void remove(vendor)}>{storeBusy === vendor.id ? 'Please wait…' : vendor.is_deleting ? 'Retry deletion' : 'Delete store'}</button></div><VisitsChart stats={vendor.visits} /></article>)}</section>
   </div>
 }

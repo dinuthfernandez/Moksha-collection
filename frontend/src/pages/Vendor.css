@@ -57,6 +57,8 @@
 .vendor-card details { margin-top: 12px; font-size: .85rem; }
 .vendor-days { max-height: 140px; overflow: auto; margin: 8px 0; }
 .vendor-admin-store { margin: 20px 0; }
+.vendor-store-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.vendor-button.vendor-delete-button { background: #a0163b; }
 .vendor-store-title { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
 .vendor-store-title h3, .vendor-store-title p { margin: 0; }
 .vendor-store-title p { color: var(--vendor-muted); }

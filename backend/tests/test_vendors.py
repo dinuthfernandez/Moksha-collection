@@ -21,9 +21,11 @@ class VendorTests(unittest.TestCase):
         self.app = app
         self.client = TestClient(app)
         self.db = MagicMock()
+        self.db.rpc.return_value.execute.return_value.data = True
         self.db.table.return_value.insert.return_value.execute.return_value.data = [{"id": "request-id"}]
         self.patches = [
             patch.object(vendors, "get_supabase", return_value=self.db),
+            patch.object(vendors, "vendor_management_ready", return_value=True),
             patch.object(vendors, "image_bytes", return_value=b"image"),
             patch.object(vendors, "upload_image"),
             patch.object(vendors, "get_settings", return_value=SimpleNamespace(
@@ -75,6 +77,22 @@ class VendorTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.db.table.assert_not_called()
 
+    def test_failed_image_upload_is_cleaned_before_releasing_guard(self):
+        self.app.dependency_overrides[get_current_vendor] = lambda: {"id": VENDOR_ID, "categories": ["clothing"]}
+        with patch.object(vendors, "upload_image", side_effect=RuntimeError("upload failed")), \
+             self.assertLogs(vendors.logger, level="ERROR"), self.assertRaises(RuntimeError):
+            self.client.post("/api/vendor/requests", json=self.payload())
+        self.db.storage.from_.return_value.remove.assert_called_once()
+        self.assertEqual(self.db.rpc.call_args.args[0], "finish_vendor_request_upload")
+
+    def test_ambiguous_request_insert_retains_images_and_guard(self):
+        self.app.dependency_overrides[get_current_vendor] = lambda: {"id": VENDOR_ID, "categories": ["clothing"]}
+        self.db.table.return_value.insert.return_value.execute.side_effect = RuntimeError("connection lost")
+        with self.assertLogs(vendors.logger, level="ERROR"), self.assertRaises(RuntimeError):
+            self.client.post("/api/vendor/requests", json=self.payload())
+        self.db.storage.from_.return_value.remove.assert_not_called()
+        self.assertEqual(self.db.rpc.call_args.args[0], "begin_vendor_request_upload")
+
     def test_admin_creation_requires_admin_auth(self):
         response = self.client.post("/api/admin/vendors", json={
             "username": "shop", "password": "a-strong-password", "store_name": "Store",
@@ -102,7 +120,7 @@ class VendorTests(unittest.TestCase):
             self.assertFalse(security.is_valid_admin_token(token))
 
     def test_repeated_visit_uses_vendor_and_session_as_idempotency_key(self):
-        self.db.table.return_value.select.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value.data = [{"id": VENDOR_ID}]
+        self.db.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value.data = [{"id": VENDOR_ID}]
         response = self.client.post(f"/api/stores/{VENDOR_ID}/visits", json={"session_id": OTHER_ID})
         self.assertEqual(response.status_code, 202)
         self.db.table.return_value.upsert.assert_called_once_with(

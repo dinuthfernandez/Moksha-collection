@@ -17,6 +17,7 @@ from ..config import get_settings
 from ..database import get_supabase
 from .cache import cached
 from .product_visibility import filter_storefront_products, is_storefront_product
+from .vendor_management_schema import vendor_management_ready
 
 BRAND = "Moksha Collections"
 PHONE = "+97335521619"
@@ -285,7 +286,11 @@ def resolve(path: str) -> dict[str, Any]:
         except ValueError:
             page.update(status=404, noindex=True, title=f"Page not found | {BRAND}", desc=HOME_DESC, h1="Page not found")
             return page
-        rows = get_supabase().table("vendors").select("store_name,description").eq("id", store_id).eq("is_active", True).limit(1).execute().data or []
+        db = get_supabase()
+        query = db.table("vendors").select("store_name,description").eq("id", store_id).eq("is_active", True)
+        if vendor_management_ready(db):
+            query = query.eq("is_visible", True)
+        rows = query.limit(1).execute().data or []
         if not rows:
             page.update(status=404, noindex=True, title=f"Page not found | {BRAND}", desc=HOME_DESC, h1="Page not found")
             return page

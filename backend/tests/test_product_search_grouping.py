@@ -41,6 +41,9 @@ class ProductQuery:
         return self
 
     def or_(self, expression):
+        if expression == "vendor_id.is.null,is_active.eq.true":
+            self.rows = [row for row in self.rows if row.get("vendor_id") is None or row.get("is_active") is True]
+            return self
         if expression.startswith("zoho_sku.is.null,"):
             self.rows = [row for row in self.rows if is_storefront_product(row.get("zoho_sku"))]
             return self
@@ -125,6 +128,19 @@ class ProductSearchGroupingTests(unittest.TestCase):
         self.assertEqual(result.total, 30)
         self.assertEqual(vendor_ids, {"v1", "v3"})
         self.assertEqual(next(item for item in result.items if item.id == "v1").vendor_id, "vendor-a")
+
+    def test_inactive_vendor_products_remain_hidden_when_active_only_is_false(self):
+        self.rows = [
+            {"id": "hidden", "slug": "hidden", "name": "Hidden", "vendor_id": "vendor-a",
+             "is_active": False, "is_primary_variant": True, "stock_quantity": 1, "price": 5},
+            {"id": "own", "slug": "own", "name": "Own", "vendor_id": None,
+             "is_active": False, "is_primary_variant": True, "stock_quantity": 1, "price": 5},
+        ]
+        result = products.list_products(
+            category=None, category_slug=None, active_only=False, page=1, page_size=24,
+            q=None, min_price=None, max_price=None, clearance=False, discounted=False,
+        )
+        self.assertEqual([item.id for item in result.items], ["own"])
 
     def test_store_previews_are_scoped_and_respect_price_filter(self):
         self.rows = [

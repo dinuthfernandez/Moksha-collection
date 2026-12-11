@@ -36,6 +36,10 @@ export interface VendorDashboardData {
 export interface AdminVendor extends Store {
   username: string
   is_active: boolean
+  is_visible: boolean
+  is_deleting: boolean
+  deletion_error: string | null
+  management_available: boolean
   visits: VisitStats
 }
 export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'changes_requested'
@@ -118,6 +122,12 @@ export function sendProductRequest(data: unknown) {
 }
 export function getAdminVendors() { return adminApi.get<AdminVendor[]>('/admin/vendors') }
 export function createAdminVendor(data: unknown) { return adminApi.post<{ id: string }>('/admin/vendors', data) }
+export function setAdminVendorVisibility(id: string, visible: boolean) {
+  return adminApi.put<{ visible: boolean }>(`/admin/vendors/${encodeURIComponent(id)}/visibility`, { visible })
+}
+export function deleteAdminVendor(id: string) {
+  return adminApi.delete<{ status: 'waiting' | 'processing' | 'deleted' }>(`/admin/vendors/${encodeURIComponent(id)}`)
+}
 export function getAdminProductRequests(status: RequestStatus | 'all', page: number) {
   return adminApi.get<AdminRequestPage>(`/admin/vendor-requests?status=${status}&page=${page}`)
 }

@@ -46,6 +46,11 @@ class CreatorVendorWebhookTests(unittest.TestCase):
 
 
 class CreatorVendorWorkerTests(unittest.TestCase):
+    def setUp(self):
+        readiness = patch.object(worker, "vendor_management_ready", return_value=True)
+        readiness.start()
+        self.addCleanup(readiness.stop)
+
     def test_missing_products_are_requeued_without_interrupting_pending_or_failed_jobs(self):
         db = MagicMock()
         tables = {name: MagicMock() for name in (
@@ -206,7 +211,10 @@ class CreatorVendorWorkerTests(unittest.TestCase):
 
     def test_fetch_failure_is_saved_and_retried(self):
         db = MagicMock()
-        db.rpc.return_value.execute.return_value.data = [{"creator_record_id": "123", "lease_token": "lease", "generation": 1, "attempts": 1}]
+        job = {"creator_record_id": "123", "lease_token": "lease", "generation": 1, "attempts": 1}
+        db.rpc.side_effect = lambda name, *args: SimpleNamespace(
+            execute=lambda: SimpleNamespace(data=[job] if name == "claim_creator_vendor_snapshot" else True)
+        )
         db.table.return_value.update.return_value.eq.return_value.eq.return_value.execute.return_value.data = [{}]
         with patch.object(worker, "get_supabase", return_value=db), \
              patch.object(worker, "fetch_creator_record", side_effect=CreatorStockError("unavailable")), \

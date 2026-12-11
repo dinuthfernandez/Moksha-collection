@@ -114,6 +114,23 @@ Creator stock updates
 require report-update OAuth permission. Direct Creator edits can still race
 website stock updates; they are not a distributed transaction.
 
+For store visibility and deletion, apply `backend/sql/039_vendor_deletion_safety.sql`
+after migration 037. Store controls stay disabled until it is applied. This
+also replaces the incomplete 038 draft if it was already run. Creator must grant
+`ZohoCreator.report.DELETE` on `Vendor_stock_Report`; Creator blueprints cannot
+be skipped by its API and must not modify invoices on stock deletion. Check
+these permissions and workflows before using deletion.
+
+Admins can hide or show a store without disabling its vendor login. Deletion
+requires all orders to be delivered or cancelled, no requested returns, active
+cart holds, or unfinished stock work. It hides and disables the store, waits
+two minutes for prior sync activity, then deletes only that vendor's Creator
+stock and website data. The background worker retries failures, which are
+shown on the admin store page. Customer orders and invoice jobs are preserved;
+ordered product details and images needed by order history remain available.
+Deletion is permanent. Do not edit the vendor's stock directly in Creator while
+deletion is in progress.
+
 The Clothing, Accessories and Sarees landing pages list their existing Moksha
 collection alongside vendor shops. A vendor store visit is counted once per
 browser session, with a new session after 30 minutes between store visits;

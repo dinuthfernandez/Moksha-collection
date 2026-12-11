@@ -22,6 +22,8 @@ from ..services.product_images import compress_image
 from ..services.creator_vendor_stock_operations import process_vendor_stock_operation
 from ..services.cache import invalidate_catalog
 from ..services.product_reviews import review_summaries, vendor_review_products
+from ..services.vendor_deletion import delete_vendor
+from ..services.vendor_management_schema import vendor_management_ready
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["vendors"])
@@ -93,6 +95,10 @@ class ProductRequest(BaseModel):
 
 class StoreVisit(BaseModel):
     session_id: UUID
+
+
+class StoreVisibility(BaseModel):
+    visible: bool
 
 
 class ProductReview(BaseModel):
@@ -183,8 +189,63 @@ def create_vendor(payload: VendorCreate):
 
 @router.get("/admin/vendors", dependencies=[Depends(get_current_admin)])
 def list_admin_vendors():
-    rows = get_supabase().table("vendors").select("id,username,store_name,description,logo_url,categories,is_active,created_at").order("created_at", desc=True).execute().data or []
-    return [{**row, "visits": visit_summary(row["id"])} for row in rows]
+    db = get_supabase()
+    ready = vendor_management_ready(db)
+    columns = "id,username,store_name,description,logo_url,categories,is_active,created_at"
+    if ready:
+        columns += ",is_visible,is_deleting"
+    rows = db.table("vendors").select(columns).order("created_at", desc=True).execute().data or []
+    deletions = db.table("vendor_deletions").select("vendor_id,last_error").execute().data or [] if ready else []
+    errors = {row["vendor_id"]: row["last_error"] for row in deletions}
+    return [{
+        "is_visible": True, "is_deleting": False, **row, "management_available": ready,
+        "deletion_error": errors.get(row["id"]), "visits": visit_summary(row["id"]),
+    } for row in rows]
+
+
+@router.put("/admin/vendors/{vendor_id}/visibility", dependencies=[Depends(get_current_admin)])
+def set_vendor_visibility(vendor_id: UUID, payload: StoreVisibility):
+    if not vendor_management_ready(get_supabase()):
+        raise HTTPException(503, "Store controls require database migration 039.")
+    try:
+        result = get_supabase().rpc("set_vendor_store_visibility", {
+            "p_vendor_id": str(vendor_id), "p_visible": payload.visible,
+        }).execute().data
+    except APIError as exc:
+        if "vendor_deletion_in_progress" in str(exc):
+            raise HTTPException(409, "This store is being deleted and cannot be shown.") from exc
+        raise
+    if result is not True:
+        raise HTTPException(404, "Store not found")
+    invalidate_catalog()
+    return {"visible": payload.visible}
+
+
+@router.delete("/admin/vendors/{vendor_id}", dependencies=[Depends(get_current_admin)])
+def delete_admin_vendor(vendor_id: UUID):
+    if not vendor_management_ready(get_supabase()):
+        raise HTTPException(503, "Store deletion requires database migration 039.")
+    try:
+        status = delete_vendor(vendor_id)
+    except APIError as exc:
+        message = str(exc)
+        if "vendor_not_found" in message:
+            raise HTTPException(404, "Store not found") from exc
+        if "vendor_has_ongoing_orders" in message:
+            raise HTTPException(409, "Complete or cancel this store's ongoing orders and resolve requested returns before deleting it.") from exc
+        if "vendor_has_unfinished_stock_work" in message:
+            raise HTTPException(409, "This store has active carts or unfinished stock synchronization. Resolve these before deleting it.") from exc
+        if "vendor_deletion_waiting" in message:
+            return JSONResponse(status_code=202, content={"status": "waiting"})
+        if "vendor_deletion_busy" in message:
+            return JSONResponse(status_code=202, content={"status": "processing"})
+        raise
+    except Exception as exc:
+        logger.exception("Could not delete vendor %s", vendor_id)
+        raise HTTPException(503, "Deletion could not be completed. The store remains hidden and will be retried; check the server logs.") from exc
+    if status == "waiting":
+        return JSONResponse(status_code=202, content={"status": status})
+    return {"status": status}
 
 
 @router.get("/admin/vendor-requests", dependencies=[Depends(get_current_admin)])
@@ -327,7 +388,9 @@ def vendor_dashboard(vendor: dict = Depends(get_current_vendor)):
     db = get_supabase()
     vendor_id = vendor["id"]
     requests = db.table("vendor_product_requests").select("id,name,status,rejection_reason,created_at").eq("vendor_id", vendor_id).order("created_at", desc=True).execute().data or []
-    products = db.table("products").select("id,name,slug,price,stock_quantity,image_url").eq("vendor_id", vendor_id).eq("is_active", True).order("created_at", desc=True).execute().data or []
+    product_query = db.table("products").select("id,name,slug,price,stock_quantity,image_url").eq("vendor_id", vendor_id)
+    product_query = product_query.or_("is_active.eq.true,vendor_hidden_active.eq.true") if vendor_management_ready(db) else product_query.eq("is_active", True)
+    products = product_query.order("created_at", desc=True).execute().data or []
     orders = db.table("order_items").select("id,order_id,product_name,quantity,price,return_status,orders(status,created_at)").eq("vendor_id", vendor_id).order("order_id", desc=True).execute().data or []
     return {"vendor": vendor, "requests": requests, "products": products, "orders": orders, "visits": visit_summary(vendor_id)}
 
@@ -376,12 +439,21 @@ def create_product_request(payload: ProductRequest, vendor: dict = Depends(get_c
     images = [image_bytes(variant.image) for variant in payload.variants]
     request_id = str(uuid4())
     paths: list[str] = []
+    db = get_supabase()
+    guarded = vendor_management_ready(db)
+    if guarded and db.rpc("begin_vendor_request_upload", {
+        "p_vendor_id": str(vendor["id"]), "p_request_id": request_id,
+    }).execute().data is not True:
+        raise HTTPException(409, "This store is no longer accepting product requests.")
+    release_guard = True
+    insert_attempted = False
     try:
         for index, image in enumerate(images):
             path = f"{vendor['id']}/{request_id}/{index}.jpg"
-            upload_image("vendor-requests", path, image)
             paths.append(path)
-        result = get_supabase().table("vendor_product_requests").insert({
+            upload_image("vendor-requests", path, image)
+        insert_attempted = True
+        result = db.table("vendor_product_requests").insert({
             "id": request_id, "vendor_id": vendor["id"], "name": payload.name,
             "description": payload.description, "category": payload.category, "material": payload.material,
             "cost_price": str(payload.cost_price), "selling_price": str(payload.selling_price),
@@ -394,20 +466,46 @@ def create_product_request(payload: ProductRequest, vendor: dict = Depends(get_c
         if not result.data:
             raise HTTPException(500, "Could not submit product request")
     except Exception:
-        logger.exception("Product request %s failed; uploaded images may require cleanup", request_id)
+        logger.exception("Product request %s failed", request_id)
+        if insert_attempted:
+            release_guard = False
+            logger.error("Product request %s may have been saved; retaining its upload guard for review", request_id)
+        elif paths:
+            try:
+                db.storage.from_("vendor-requests").remove(paths)
+            except Exception:
+                release_guard = False
+                logger.exception("Could not clean up product request %s images", request_id)
         raise
+    finally:
+        if guarded and release_guard:
+            try:
+                released = db.rpc("finish_vendor_request_upload", {
+                    "p_vendor_id": str(vendor["id"]), "p_request_id": request_id,
+                }).execute().data
+                if released is not True:
+                    logger.error("Could not release upload guard for product request %s", request_id)
+            except Exception:
+                logger.exception("Could not release upload guard for product request %s", request_id)
     return {"id": request_id, "status": "pending"}
 
 
 @router.get("/stores")
 def public_stores():
-    return get_supabase().table("vendors").select("id,store_name,description,logo_url,categories").eq("is_active", True).order("store_name").execute().data or []
+    db = get_supabase()
+    query = db.table("vendors").select("id,store_name,description,logo_url,categories").eq("is_active", True)
+    if vendor_management_ready(db):
+        query = query.eq("is_visible", True)
+    return query.order("store_name").execute().data or []
 
 
 @router.get("/stores/{vendor_id}")
 def public_store(vendor_id: UUID):
     db = get_supabase()
-    rows = db.table("vendors").select("id,store_name,description,logo_url,categories").eq("id", str(vendor_id)).eq("is_active", True).limit(1).execute().data or []
+    query = db.table("vendors").select("id,store_name,description,logo_url,categories").eq("id", str(vendor_id)).eq("is_active", True)
+    if vendor_management_ready(db):
+        query = query.eq("is_visible", True)
+    rows = query.limit(1).execute().data or []
     if not rows:
         raise HTTPException(404, "Store not found")
     products = db.table("products").select("id,name,slug,price,image_url,stock_quantity,creator_request_id").eq("vendor_id", str(vendor_id)).eq("is_active", True).eq("is_primary_variant", True).order("created_at", desc=True).execute().data or []
@@ -432,7 +530,10 @@ def public_store(vendor_id: UUID):
 @router.post("/stores/{vendor_id}/visits", status_code=202)
 def record_store_visit(vendor_id: UUID, payload: StoreVisit):
     db = get_supabase()
-    found = db.table("vendors").select("id").eq("id", str(vendor_id)).eq("is_active", True).limit(1).execute().data
+    query = db.table("vendors").select("id").eq("id", str(vendor_id)).eq("is_active", True)
+    if vendor_management_ready(db):
+        query = query.eq("is_visible", True)
+    found = query.limit(1).execute().data
     if not found:
         raise HTTPException(404, "Store not found")
     db.table("vendor_store_visits").upsert({"vendor_id": str(vendor_id), "session_id": str(payload.session_id)}, on_conflict="vendor_id,session_id", ignore_duplicates=True).execute()

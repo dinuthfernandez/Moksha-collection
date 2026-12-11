@@ -43,6 +43,7 @@ from .services.vendor_creator_stock import vendor_creator_stock_loop
 from .services.creator_vendor_webhook import creator_vendor_reconciliation_loop, creator_vendor_webhook_loop
 from .services.creator_vendor_stock_operations import vendor_stock_operations_loop
 from .services.vendor_invoices import vendor_invoice_loop
+from .services.vendor_deletion import vendor_deletion_loop
 
 settings = get_settings()
 superadmin_state.install_log_buffer()
@@ -279,6 +280,8 @@ async def startup_event():
         asyncio.create_task(vendor_stock_operations_loop())
         if settings.zoho_organization_id:
             asyncio.create_task(vendor_invoice_loop())
+    if creator_configured:
+        asyncio.create_task(vendor_deletion_loop())
 
 
 # ---------------------------------------------------------------------------
