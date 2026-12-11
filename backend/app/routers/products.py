@@ -12,7 +12,7 @@ from ..schemas import ProductListOut, ProductOut, ProductStockAdjustIn
 from ..services.cache import cached, invalidate_catalog
 from ..services.discounts import apply_discount
 from ..services.product_visibility import filter_storefront_products, is_storefront_product
-from ..services.zoho_inventory import ZohoInventoryClient, load_product_group_members
+from ..services.zoho_inventory import ZohoInventoryClient, load_product_group_members, load_vendor_product_group_members
 from ..config import get_settings
 
 router = APIRouter(prefix="/products", tags=["products"])
@@ -208,7 +208,7 @@ def list_products(
         if q or category_slug or sub_subcategory_slug:
             # Group matching variants before pagination, including variants whose
             # primary belongs to another subcategory.
-            seen: set[tuple[str, str]] = set()
+            seen: set[tuple[str, ...]] = set()
             items: list[dict] = []
             batch_size = 200
             for in_stock in (True, False):
@@ -220,7 +220,12 @@ def list_products(
                         break
                     for row in rows:
                         group_name = row.get("zoho_group_name")
-                        key = ("group", group_name) if group_name else ("id", row["id"])
+                        if row.get("vendor_id") and row.get("creator_request_id"):
+                            key = ("vendor", str(row["vendor_id"]), str(row["creator_request_id"]))
+                        elif row.get("vendor_id"):
+                            key = ("id", str(row["id"]))
+                        else:
+                            key = ("group", group_name) if group_name else ("id", row["id"])
                         if key in seen:
                             continue
                         seen.add(key)
@@ -258,7 +263,10 @@ def _get_product(field: str, value: str):
         product = dict(result.data[0])
 
         group_name = product.get("zoho_group_name")
-        if group_name:
+        if product.get("vendor_id") and product.get("creator_request_id"):
+            siblings = load_vendor_product_group_members(supabase, product["vendor_id"], product["creator_request_id"])
+            product["variants"] = [row for row in siblings if row.get("category_hierarchy_valid", True) and is_storefront_product(row.get("zoho_sku"))]
+        elif group_name and not product.get("vendor_id"):
             siblings = load_product_group_members(supabase, group_name)
             product["variants"] = [row for row in siblings if row.get("category_hierarchy_valid", True) and is_storefront_product(row.get("zoho_sku"))]
         else:

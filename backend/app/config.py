@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     zoho_client_secret: str = ""
     zoho_refresh_token: str = ""
     zoho_organization_id: str = ""
+    zoho_vendor_invoice_item_id: str = ""
     zoho_inventory_sync_interval_seconds: int = 3600
     zoho_automatic_scheduler_enabled: bool = True
     zoho_cart_expiry_worker_enabled: bool = True
@@ -23,6 +24,9 @@ class Settings(BaseSettings):
     zoho_creator_api_url: str = "https://www.zohoapis.com/creator/v2.1"
     zoho_creator_orders_form: str = ""
     zoho_creator_vendor_stock_sync_enabled: bool = True
+    creator_vendor_reconciliation_enabled: bool = True
+    creator_vendor_product_sync_enabled: bool = False
+    creator_vendor_stock_operations_enabled: bool = False
     creator_vendor_webhook_enabled: bool = False
     creator_vendor_webhook_secret: str = ""
     creator_webhook_secret: str = ""

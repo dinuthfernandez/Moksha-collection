@@ -40,7 +40,9 @@ from .services import seo, superadmin_state
 from .services.cart_reservations import cart_reservation_expiry_loop
 from .services.zoho_inventory import sync_loop
 from .services.vendor_creator_stock import vendor_creator_stock_loop
-from .services.creator_vendor_webhook import creator_vendor_webhook_loop
+from .services.creator_vendor_webhook import creator_vendor_reconciliation_loop, creator_vendor_webhook_loop
+from .services.creator_vendor_stock_operations import vendor_stock_operations_loop
+from .services.vendor_invoices import vendor_invoice_loop
 
 settings = get_settings()
 superadmin_state.install_log_buffer()
@@ -263,8 +265,20 @@ async def startup_event():
         settings.zoho_creator_owner, settings.zoho_creator_app,
     )):
         asyncio.create_task(vendor_creator_stock_loop())
-    if settings.creator_vendor_webhook_enabled and settings.creator_vendor_webhook_secret:
+    creator_configured = all((
+        settings.zoho_client_id, settings.zoho_client_secret, settings.zoho_refresh_token,
+        settings.zoho_creator_owner, settings.zoho_creator_app,
+    ))
+    if settings.creator_vendor_reconciliation_enabled and creator_configured:
+        asyncio.create_task(creator_vendor_reconciliation_loop())
+    if (settings.creator_vendor_webhook_enabled and settings.creator_vendor_webhook_secret) or (
+        settings.creator_vendor_reconciliation_enabled and creator_configured
+    ):
         asyncio.create_task(creator_vendor_webhook_loop())
+    if settings.creator_vendor_stock_operations_enabled and settings.creator_vendor_product_sync_enabled and creator_configured:
+        asyncio.create_task(vendor_stock_operations_loop())
+        if settings.zoho_organization_id:
+            asyncio.create_task(vendor_invoice_loop())
 
 
 # ---------------------------------------------------------------------------

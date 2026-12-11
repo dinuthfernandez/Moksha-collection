@@ -21,6 +21,8 @@ async def update_cart_reservation(product_id: UUID, payload: CartReservationIn):
         )
     except ReservationError as exc:
         message = str(exc)
+        if "product_not_found" in message:
+            raise HTTPException(status_code=409, detail="This product is no longer available") from exc
         if "insufficient_stock" in message:
             raise HTTPException(status_code=409, detail="There is not enough stock for that quantity") from exc
         if "expired" in message:
@@ -34,4 +36,6 @@ async def update_cart_reservation(product_id: UUID, payload: CartReservationIn):
             raise HTTPException(status_code=409, detail="There is not enough stock for that quantity") from exc
         if "expired" in message or "releasing" in message:
             raise HTTPException(status_code=410, detail="This cart hold expired. Add the product again to reserve it") from exc
+        if "vendor_stock_sync_in_progress" in message:
+            raise HTTPException(status_code=409, detail="Vendor stock is being synchronized. Please wait and try again") from exc
         raise

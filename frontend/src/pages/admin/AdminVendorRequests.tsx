@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  getAdminProductRequest, getAdminProductRequests, reviewAdminProductRequest,
-  type AdminProductRequestDetail, type AdminRequestPage, type RequestStatus,
+  getAdminProductRequest, getAdminProductRequests, reviewAdminProductRequest, getAdminVendorStockIssues, retryAdminVendorStockConflict,
+  type AdminProductRequestDetail, type AdminRequestPage, type AdminVendorStockIssues, type RequestStatus,
 } from '../../api/vendors'
 import { AdminApiError } from '../../api/adminClient'
 import '../Vendor.css'
@@ -30,6 +30,18 @@ export default function AdminVendorRequests() {
   const [message, setMessage] = useState('')
   const [listVersion, setListVersion] = useState(0)
   const [detailVersion, setDetailVersion] = useState(0)
+  const [stockIssues, setStockIssues] = useState<AdminVendorStockIssues | null>(null)
+  const [stockError, setStockError] = useState('')
+  const [stockVersion, setStockVersion] = useState(0)
+  const [retryingStock, setRetryingStock] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    getAdminVendorStockIssues()
+      .then((result) => { if (active) { setStockIssues(result); setStockError('') } })
+      .catch((cause: unknown) => { if (active) setStockError(cause instanceof Error ? cause.message : 'Could not load stock issues') })
+    return () => { active = false }
+  }, [stockVersion])
 
   useEffect(() => {
     let active = true
@@ -77,10 +89,43 @@ export default function AdminVendorRequests() {
     } finally { setBusy(false) }
   }
 
+  const retryStock = async (id: string) => {
+    if (!window.confirm('Only retry after checking the Creator stock and the website operation. Retry does not override an unexpected Creator quantity. Continue?')) return
+    setRetryingStock(id); setStockError('')
+    try {
+      await retryAdminVendorStockConflict(id)
+      setStockVersion((value) => value + 1)
+    } catch (cause) {
+      setStockError(cause instanceof Error ? cause.message : 'Could not retry stock synchronization')
+    } finally { setRetryingStock(null) }
+  }
+
   return <div className="vendor-admin vendor-requests-page">
     <header className="vendor-page-heading"><span className="vendor-eyebrow">Moksha partners</span><h1>Product requests</h1><p>Review vendor submissions. Approval does not publish products to the website.</p><Link className="vendor-request-back" to="/mokshacollectionadminpanel/vendors">← Vendor accounts</Link></header>
     {error && <p className="vendor-error" role="alert">{error}</p>}
     {message && <p className="vendor-success" role="status">{message}</p>}
+    {(stockIssues?.enabled || stockError) && <section className="vendor-card" aria-labelledby="stock-issues-heading">
+      <div className="vendor-section-head"><h2 id="stock-issues-heading">Vendor stock synchronization</h2><button type="button" className="vendor-text-button" onClick={() => setStockVersion((value) => value + 1)}>Refresh</button></div>
+      {stockError && <p className="vendor-error" role="alert">{stockError}</p>}
+      <p className="vendor-muted">Pending changes retry automatically. Conflicts need review: compare the Creator quantity with the previous and desired quantities before retrying.</p>
+      {stockIssues && !stockIssues.operations.length && !stockIssues.restocks.length && !stockIssues.invoices.length && <p className="vendor-empty">No outstanding stock changes or invoices.</p>}
+      {stockIssues?.operations.map((operation) => <div className="vendor-review-reason" key={operation.id}>
+        <strong>{operation.products?.name ?? operation.product_id} · {operation.status}</strong>
+        <p>Creator record {operation.creator_record_id} · previous {operation.previous_stock} · desired {operation.desired_stock}</p>
+        {operation.last_error && <p className="vendor-error">{operation.last_error}</p>}
+        {operation.status === 'conflict' && <button type="button" className="vendor-review-reject" disabled={retryingStock !== null} onClick={() => void retryStock(operation.id)}>{retryingStock === operation.id ? 'Retrying…' : 'Retry after review'}</button>}
+      </div>)}
+      {stockIssues?.restocks.map((job) => <div className="vendor-review-reason" key={job.order_item_id}>
+        <strong>Restock · {job.order_items?.product_name ?? job.order_item_id} · {job.status}</strong>
+        {job.order_items && <p>Order {job.order_items.order_id}</p>}
+        {job.last_error && <p className="vendor-error">{job.last_error}</p>}
+      </div>)}
+      {stockIssues?.invoices.map((job) => <div className="vendor-review-reason" key={job.order_id}>
+        <strong>Invoice pending · Order {job.order_id}</strong>
+        {job.last_error && <p className="vendor-error">{job.last_error}</p>}
+      </div>)}
+      <p className="vendor-muted">Showing up to 100 outstanding operations, restocks and invoices per category.</p>
+    </section>}
     <div className="vendor-review-layout">
       <section className="vendor-card vendor-review-list" aria-labelledby="requests-heading">
         <div className="vendor-section-head"><h2 id="requests-heading">Requests</h2><label className="vendor-review-filter">Status<select value={filter} onChange={(event) => { setFilter(event.target.value as RequestStatus | 'all'); setPage(1); setSelected(null); setDetail(null); setError(''); setMessage('') }}><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="changes_requested">Changes requested</option><option value="all">All requests</option></select></label></div>

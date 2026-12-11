@@ -76,6 +76,17 @@ class ProductLookupTests(unittest.TestCase):
         self.assertEqual(response.json()["variants"], [])
         load.assert_not_called()
 
+    def test_vendor_variants_use_vendor_request_not_zoho_group(self):
+        self.query.limit.return_value.execute.return_value.data = [
+            {**self.record, "vendor_id": "vendor", "creator_request_id": "request", "zoho_group_name": "other"}
+        ]
+        with patch.object(products, "load_vendor_product_group_members", return_value=[self.record]) as vendor_load, \
+             patch.object(products, "load_product_group_members") as inventory_load:
+            response = self.client.get("/api/products/test-dress")
+        self.assertEqual(response.status_code, 200)
+        vendor_load.assert_called_once_with(self.db, "vendor", "request")
+        inventory_load.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

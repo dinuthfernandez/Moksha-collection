@@ -9,7 +9,9 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
+from postgrest.exceptions import APIError
 from pydantic import BaseModel, Field, field_validator
 
 from ..database import get_supabase
@@ -17,6 +19,8 @@ from ..config import get_settings
 from ..deps import get_current_admin, get_current_vendor
 from ..security import create_vendor_token, hash_password, verify_password
 from ..services.product_images import compress_image
+from ..services.creator_vendor_stock_operations import process_vendor_stock_operation
+from ..services.cache import invalidate_catalog
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["vendors"])
@@ -98,6 +102,11 @@ class ProductReview(BaseModel):
     @classmethod
     def trim_reason(cls, value: str | None) -> str | None:
         return value.strip() if value else None
+
+
+class VendorStockSale(BaseModel):
+    quantity: int = Field(ge=1, le=1_000_000)
+    request_id: UUID
 
 
 def image_bytes(value: str) -> bytes:
@@ -196,6 +205,40 @@ def list_product_requests(
     return {"items": result.data or [], "total": result.count, "page": page, "page_size": page_size}
 
 
+@router.get("/admin/vendor-stock-issues", dependencies=[Depends(get_current_admin)])
+def list_vendor_stock_issues(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    settings = get_settings()
+    if not settings.creator_vendor_stock_operations_enabled or not settings.creator_vendor_product_sync_enabled:
+        return {"enabled": False, "operations": [], "restocks": [], "invoices": []}
+    db = get_supabase()
+    operations = db.table("vendor_stock_operations").select(
+        "id,product_id,creator_record_id,previous_stock,desired_stock,status,last_error,attempts,updated_at,"
+        "products(name,creator_request_id)"
+    ).neq("status", "completed").order("updated_at", desc=True).limit(100).execute().data or []
+    restocks = db.table("vendor_order_restock_jobs").select(
+        "order_item_id,status,last_error,attempts,updated_at,order_items(order_id,product_name)"
+    ).neq("status", "completed").order("updated_at", desc=True).limit(100).execute().data or []
+    invoice_jobs = db.rpc("list_pending_vendor_invoice_jobs").execute().data or []
+    invoices = [{key: row.get(key) for key in ("order_id", "last_error", "attempts", "updated_at")} for row in invoice_jobs]
+    return {"enabled": True, "operations": operations, "restocks": restocks, "invoices": invoices}
+
+
+@router.post("/admin/vendor-stock-issues/{operation_id}/retry", dependencies=[Depends(get_current_admin)])
+def retry_vendor_stock_conflict(operation_id: UUID):
+    settings = get_settings()
+    if not settings.creator_vendor_stock_operations_enabled or not settings.creator_vendor_product_sync_enabled:
+        raise HTTPException(503, "Vendor stock updates are not available yet")
+    result = get_supabase().table("vendor_stock_operations").update({
+        "status": "pending", "last_error": None,
+        "next_attempt_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }).eq("id", str(operation_id)).eq("status", "conflict").execute()
+    if not result.data:
+        raise HTTPException(409, "Stock conflict was not found or has already changed")
+    return {"status": "pending"}
+
+
 @router.get("/admin/vendor-requests/{request_id}", dependencies=[Depends(get_current_admin)])
 def get_product_request(request_id: UUID, response: Response):
     response.headers["Cache-Control"] = "no-store"
@@ -288,6 +331,39 @@ def vendor_dashboard(vendor: dict = Depends(get_current_vendor)):
     return {"vendor": vendor, "requests": requests, "products": products, "orders": orders, "visits": visit_summary(vendor_id)}
 
 
+@router.post("/vendor/products/{product_id}/stock-sale")
+def record_vendor_stock_sale(product_id: UUID, payload: VendorStockSale, vendor: dict = Depends(get_current_vendor)):
+    settings = get_settings()
+    if not settings.creator_vendor_stock_operations_enabled or not settings.creator_vendor_product_sync_enabled:
+        raise HTTPException(503, "Vendor stock updates are not available yet")
+    db = get_supabase()
+    try:
+        operation = db.rpc("adjust_vendor_stock", {
+            "p_product_id": str(product_id), "p_vendor_id": str(vendor["id"]),
+            "p_delta": -payload.quantity, "p_source_key": f"vendor-sale:{vendor['id']}:{payload.request_id}",
+        }).execute().data
+    except APIError as exc:
+        message = str(exc)
+        if "vendor_product_not_found" in message:
+            raise HTTPException(404, "Vendor product not found") from exc
+        if "insufficient_stock" in message:
+            raise HTTPException(409, "There is not enough available stock") from exc
+        if "vendor_stock_sync_in_progress" in message:
+            raise HTTPException(409, "Stock is being synchronized. Please wait and try again") from exc
+        if "vendor_stock_idempotency_mismatch" in message:
+            raise HTTPException(409, "This stock update request was already used for a different change") from exc
+        raise
+    if not operation:
+        raise HTTPException(503, "Could not record this stock update")
+    invalidate_catalog()
+    status = process_vendor_stock_operation(str(operation))
+    if status == "conflict":
+        raise HTTPException(409, "Stock requires staff review before it can be updated")
+    if status != "completed":
+        return JSONResponse(status_code=202, content={"status": "pending", "operation_id": str(operation)})
+    return {"status": "completed", "operation_id": str(operation)}
+
+
 @router.post("/vendor/requests", status_code=201)
 def create_product_request(payload: ProductRequest, vendor: dict = Depends(get_current_vendor)):
     if payload.category not in vendor["categories"]:
@@ -333,7 +409,7 @@ def public_store(vendor_id: UUID):
     rows = db.table("vendors").select("id,store_name,description,logo_url,categories").eq("id", str(vendor_id)).eq("is_active", True).limit(1).execute().data or []
     if not rows:
         raise HTTPException(404, "Store not found")
-    products = db.table("products").select("id,name,slug,price,image_url,stock_quantity").eq("vendor_id", str(vendor_id)).eq("is_active", True).order("created_at", desc=True).execute().data or []
+    products = db.table("products").select("id,name,slug,price,image_url,stock_quantity").eq("vendor_id", str(vendor_id)).eq("is_active", True).eq("is_primary_variant", True).order("created_at", desc=True).execute().data or []
     return {"store": rows[0], "products": products}
 
 

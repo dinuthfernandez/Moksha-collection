@@ -62,6 +62,19 @@ export interface AdminRequestPage {
   page: number
   page_size: number
 }
+export interface AdminVendorStockIssues {
+  enabled: boolean
+  operations: {
+    id: string; product_id: string; creator_record_id: string; previous_stock: number; desired_stock: number
+    status: 'pending' | 'processing' | 'conflict'; last_error: string | null; attempts: number; updated_at: string
+    products: { name: string; creator_request_id: string } | null
+  }[]
+  restocks: {
+    order_item_id: string; status: 'pending' | 'processing'; last_error: string | null; attempts: number; updated_at: string
+    order_items: { order_id: string; product_name: string } | null
+  }[]
+  invoices: { order_id: string; last_error: string | null; attempts: number; updated_at: string }[]
+}
 
 async function request<T>(path: string, options: RequestInit = {}, authenticated = false): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -90,6 +103,13 @@ export async function vendorLogin(username: string, password: string) {
   sessionStorage.setItem(TOKEN, result.access_token)
 }
 export function getVendorDashboard() { return request<VendorDashboardData>('/vendor/dashboard', {}, true) }
+export function recordVendorStockSale(productId: string, quantity: number, requestId: string) {
+  return request<{ status: 'completed' | 'pending'; operation_id: string }>(
+    `/vendor/products/${encodeURIComponent(productId)}/stock-sale`,
+    { method: 'POST', body: JSON.stringify({ quantity, request_id: requestId }) },
+    true,
+  )
+}
 export function sendProductRequest(data: unknown) {
   return request<{ id: string }>('/vendor/requests', { method: 'POST', body: JSON.stringify(data) }, true)
 }
@@ -103,6 +123,12 @@ export function getAdminProductRequest(id: string) {
 }
 export function reviewAdminProductRequest(id: string, decision: 'approved' | 'rejected', reason?: string) {
   return adminApi.post<{ id: string; status: RequestStatus }>(`/admin/vendor-requests/${encodeURIComponent(id)}/review`, { decision, reason })
+}
+export function getAdminVendorStockIssues() {
+  return adminApi.get<AdminVendorStockIssues>('/admin/vendor-stock-issues')
+}
+export function retryAdminVendorStockConflict(id: string) {
+  return adminApi.post<{ status: 'pending' }>(`/admin/vendor-stock-issues/${encodeURIComponent(id)}/retry`)
 }
 export function getStores() { return request<Store[]>('/stores') }
 export function getStore(id: string) { return request<{ store: Store; products: Product[] }>(`/stores/${encodeURIComponent(id)}`) }

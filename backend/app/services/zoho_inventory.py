@@ -342,6 +342,37 @@ class ZohoInventoryClient:
             method="POST",
         )
 
+    def email_invoice(self, invoice_id: str, recipient: str) -> None:
+        if not recipient.strip():
+            raise ValueError("An invoice recipient email is required")
+        result = self._request_json(
+            f"/invoices/{invoice_id}/email",
+            {"organization_id": self.organization_id, "send_attachment": "true"},
+            method="POST",
+            json_body={"to_mail_ids": [recipient.strip()]},
+        )
+        if result.get("code") != 0:
+            raise RuntimeError(f"Zoho did not confirm invoice email delivery: {result.get('message', 'unknown error')}")
+
+    def find_invoice_by_number(self, invoice_number: str) -> dict[str, Any] | None:
+        result = self._request_json("/invoices", {
+            "organization_id": self.organization_id, "invoice_number": invoice_number, "filter_by": "Status.All",
+        })
+        invoices = result.get("invoices")
+        if not isinstance(invoices, list):
+            raise RuntimeError("Zoho returned an invalid invoice search result")
+        matching = [invoice for invoice in invoices if invoice.get("invoice_number") == invoice_number]
+        if len(matching) > 1:
+            raise RuntimeError("Zoho returned duplicate invoice numbers")
+        return matching[0] if matching else None
+
+    def fetch_invoice(self, invoice_id: str) -> dict[str, Any]:
+        result = self._request_json(f"/invoices/{invoice_id}", {"organization_id": self.organization_id})
+        invoice = result.get("invoice")
+        if not isinstance(invoice, dict) or str(invoice.get("invoice_id") or "") != invoice_id:
+            raise RuntimeError("Zoho returned an invalid invoice")
+        return invoice
+
     def _get_or_create_delivery_item_id(self) -> str:
         name = "Delivery Charge"
         found = self._request_json("/items", {"organization_id": self.organization_id, "name": name}).get("items") or []
@@ -358,6 +389,43 @@ class ZohoInventoryClient:
             raise RuntimeError("Could not create the Delivery Charge item in Zoho")
         return str(created["item_id"])
 
+    def get_or_create_vendor_invoice_item_id(self) -> str:
+        name, sku = "Moksha Vendor Product", "MOKSHA-VENDOR-SERVICE"
+
+        def find() -> str | None:
+            result = self._request_json("/items", {"organization_id": self.organization_id, "name": name})
+            items = result.get("items")
+            if not isinstance(items, list):
+                raise RuntimeError("Zoho returned an invalid vendor service item search")
+            matches = [item for item in items if str(item.get("name") or "").strip().lower() == name.lower()]
+            if len(matches) > 1:
+                raise RuntimeError("Multiple vendor invoice service items need review")
+            if not matches:
+                return None
+            item_id = str(matches[0].get("item_id") or "")
+            item = self.fetch_item(item_id) if item_id else None
+            if not item or item.get("sku") != sku or item.get("product_type") != "service" or item.get("status") != "active":
+                raise RuntimeError("Existing vendor invoice item is not the expected active service")
+            return item_id
+
+        existing = find()
+        if existing:
+            return existing
+        try:
+            created = self._request_json("/items", {"organization_id": self.organization_id}, method="POST",
+                json_body={"name": name, "sku": sku, "rate": 0, "product_type": "service", "item_type": "sales"})
+        except RuntimeError:
+            existing = find()
+            if existing:
+                return existing
+            raise
+        item = created.get("item")
+        item_id = str(item.get("item_id") or "") if isinstance(item, dict) else ""
+        verified = self.fetch_item(item_id) if item_id else None
+        if not verified or verified.get("sku") != sku or verified.get("product_type") != "service" or verified.get("status") != "active":
+            raise RuntimeError("Could not verify the vendor invoice service item")
+        return item_id
+
     def create_invoice(
         self,
         contact_id: str,
@@ -369,6 +437,7 @@ class ZohoInventoryClient:
         city: str | None,
         notes: str | None,
         shipping_charge: float = 0,
+        invoice_number: str | None = None,
     ) -> dict[str, Any]:
         """Creates a detailed Zoho Inventory invoice for a real website order, with one line
         item per ordered product (referencing the Zoho item_id, quantity and rate)."""
@@ -398,9 +467,13 @@ class ZohoInventoryClient:
             "line_items": invoice_lines,
             "notes": " | ".join(notes_parts),
         }
+        params: dict[str, Any] = {"organization_id": self.organization_id}
+        if invoice_number:
+            payload["invoice_number"] = invoice_number
+            params["ignore_auto_number_generation"] = "true"
         result = self._request_json(
             "/invoices",
-            {"organization_id": self.organization_id},
+            params,
             method="POST",
             json_body=payload,
         )
@@ -429,6 +502,22 @@ def validate_zoho_inventory_connection() -> None:
         organization_id=settings.zoho_organization_id,
     )
     client.validate_connection()
+
+
+def validate_vendor_invoice_item() -> str:
+    settings = get_settings()
+    client = ZohoInventoryClient(
+        client_id=settings.zoho_client_id,
+        client_secret=settings.zoho_client_secret,
+        refresh_token=settings.zoho_refresh_token,
+        organization_id=settings.zoho_organization_id,
+    )
+    if not settings.zoho_vendor_invoice_item_id:
+        return client.get_or_create_vendor_invoice_item_id()
+    item = client.fetch_item(settings.zoho_vendor_invoice_item_id)
+    if not item or item.get("product_type") != "service" or item.get("status") != "active":
+        raise RuntimeError("Vendor invoice item must be an active Zoho service item")
+    return settings.zoho_vendor_invoice_item_id
 
 
 def _slugify(value: str, fallback: str) -> str:
@@ -1107,6 +1196,21 @@ def load_product_group_members(supabase: Any, group_name: str) -> list[dict[str,
         offset += len(batch)
 
 
+def load_vendor_product_group_members(supabase: Any, vendor_id: str, request_id: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        batch = (
+            supabase.table("products").select("*").eq("vendor_id", vendor_id)
+            .eq("creator_request_id", request_id).eq("is_active", True)
+            .order("id").range(offset, offset + 999).execute().data or []
+        )
+        rows.extend(batch)
+        if len(batch) < 1000:
+            return rows
+        offset += len(batch)
+
+
 def _light_record(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": _extract_name(item),
@@ -1198,7 +1302,7 @@ def _primary_variant_updates(
             "_was": row.get("is_primary_variant"),
         }
         for row in rows
-        if row.get("is_active")
+        if row.get("is_active") and not row.get("vendor_id")
     ]
     _mark_primary_variants(stubs + new_records)
     return [
@@ -1573,6 +1677,7 @@ def create_invoice_for_order(
     notes: str | None,
     line_items: list[dict[str, Any]],
     shipping_charge: float = 0,
+    invoice_number: str | None = None,
 ) -> dict[str, Any]:
     """Creates a real, detailed Zoho Inventory invoice for a website order. Runs
     synchronously — callers on the async request path should wrap this in asyncio.to_thread."""
@@ -1595,4 +1700,5 @@ def create_invoice_for_order(
         city=city,
         notes=notes,
         shipping_charge=shipping_charge,
+        invoice_number=invoice_number,
     )

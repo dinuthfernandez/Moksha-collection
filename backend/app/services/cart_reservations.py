@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from ..config import get_settings
 from ..database import get_supabase
 from .cache import invalidate_catalog
+from .creator_vendor_stock_operations import process_vendor_stock_operation
 from .zoho_inventory import ZohoInventoryClient
 
 logger = logging.getLogger(__name__)
@@ -30,8 +31,37 @@ def _zoho_client() -> ZohoInventoryClient:
 
 
 def set_cart_product_reservation(cart_id: str, product_id: str, quantity: int) -> dict:
-    client = _zoho_client()
     supabase = get_supabase()
+    products = supabase.table("products").select("vendor_id").eq("id", product_id).limit(1).execute().data or []
+    if not products:
+        raise ReservationError("product_not_found")
+    if products[0].get("vendor_id"):
+        settings = get_settings()
+        if not settings.creator_vendor_stock_operations_enabled or not settings.creator_vendor_product_sync_enabled:
+            raise ReservationError("Vendor stock reservations are not available yet")
+        result = supabase.rpc("set_vendor_cart_stock_reservation", {
+            "p_cart_id": cart_id, "p_product_id": product_id, "p_quantity": quantity,
+            "p_expires_at": (datetime.now(timezone.utc) + timedelta(hours=CART_HOLD_HOURS)).isoformat(),
+        }).execute()
+        if not result.data:
+            raise ReservationError("Could not reserve this vendor product")
+        reservation = result.data[0]
+        invalidate_catalog()
+        operation_id = reservation.get("operation_id")
+        if operation_id:
+            status = process_vendor_stock_operation(str(operation_id))
+            if status == "conflict":
+                raise ReservationError("Vendor stock requires staff review before it can be reserved")
+            if status != "completed":
+                raise ReservationError("Vendor stock is being synchronized. Please wait and try again")
+        return {
+            "product_id": product_id,
+            "quantity": int(reservation["reserved_quantity"]),
+            "expires_at": reservation.get("expires_at"),
+            "stock_quantity": int(reservation["stock_quantity"]),
+        }
+
+    client = _zoho_client()
     result = supabase.rpc(
         "set_cart_stock_reservation",
         {

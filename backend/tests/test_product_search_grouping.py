@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from app.routers import products
 from app.services.product_visibility import is_storefront_product
-from app.services.zoho_inventory import load_product_group_members
+from app.services.zoho_inventory import load_product_group_members, load_vendor_product_group_members
 
 
 class ProductQuery:
@@ -103,6 +103,29 @@ class ProductSearchGroupingTests(unittest.TestCase):
         result = self.search("special-sku")
         self.assertEqual(result.total, 1)
         self.assertEqual(result.items[0].id, "0-3")
+
+    def test_vendor_variants_are_grouped_by_vendor_and_request_not_zoho_group(self):
+        for item_id, vendor, request_id in (("v1", "vendor-a", "request"), ("v2", "vendor-a", "request"),
+                                             ("v3", "vendor-b", "request")):
+            self.rows.append({
+                "id": item_id, "slug": item_id, "name": "3 piece set", "zoho_group_name": "design-0",
+                "vendor_id": vendor, "creator_request_id": request_id, "is_active": True,
+                "is_primary_variant": True, "stock_quantity": 1, "price": 5,
+            })
+        result = self.search("3 piece set", page_size=100)
+        vendor_ids = {item.id for item in result.items if item.id in ("v1", "v2", "v3")}
+        self.assertEqual(result.total, 30)
+        self.assertEqual(vendor_ids, {"v1", "v3"})
+
+    def test_vendor_group_lookup_is_scoped_to_owner_and_request(self):
+        rows = [
+            {"id": "a", "vendor_id": "vendor-a", "creator_request_id": "request", "is_active": True},
+            {"id": "b", "vendor_id": "vendor-b", "creator_request_id": "request", "is_active": True},
+            {"id": "c", "vendor_id": "vendor-a", "creator_request_id": "other", "is_active": True},
+            {"id": "d", "vendor_id": "vendor-a", "creator_request_id": "request", "is_active": False},
+        ]
+        database = SimpleNamespace(table=lambda name: ProductQuery(rows))
+        self.assertEqual([r["id"] for r in load_vendor_product_group_members(database, "vendor-a", "request")], ["a"])
 
     def test_group_lookup_fetches_all_pages_and_excludes_other_names(self):
         rows = [

@@ -26,26 +26,37 @@ def _base_url() -> str:
     return f"{settings.zoho_creator_api_url}/data/{owner}/{app}"
 
 
-def _request(url: str, *, data: bytes | None = None, content_type: str | None = None) -> dict:
+def _request_with_cursor(
+    url: str, *, data: bytes | None = None, content_type: str | None = None,
+    cursor: str | None = None, method: str | None = None,
+) -> tuple[dict, str | None]:
     headers = {"Authorization": f"Zoho-oauthtoken {_token()}"}
     if content_type:
         headers["Content-Type"] = content_type
-    req = request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
+    if cursor:
+        headers["record_cursor"] = cursor
+    req = request.Request(url, data=data, headers=headers, method=method or ("POST" if data is not None else "GET"))
     try:
         with request.urlopen(req, timeout=30) as response:
             result = json.load(response)
+            next_cursor = response.headers.get("record_cursor")
     except error.HTTPError as exc:
         try:
             result = json.load(exc)
         except (ValueError, UnicodeDecodeError):
             raise CreatorStockError(f"Creator returned HTTP {exc.code}") from exc
         if exc.code == 400 and result.get("code") == 9280:
-            return {"code": 9280}
+            return {"code": 9280}, None
         raise CreatorStockError(f"Creator returned HTTP {exc.code}, code {result.get('code')}") from exc
     except (error.URLError, TimeoutError, ValueError) as exc:
         raise CreatorStockError("Creator request failed or returned invalid JSON") from exc
     if result.get("code") != 3000:
         raise CreatorStockError(f"Creator returned code {result.get('code')}")
+    return result, next_cursor
+
+
+def _request(url: str, *, data: bytes | None = None, content_type: str | None = None, method: str | None = None) -> dict:
+    result, _ = _request_with_cursor(url, data=data, content_type=content_type, method=method)
     return result
 
 

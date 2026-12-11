@@ -46,7 +46,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [items, setItems] = useState<CartItem[]>(loadCart)
-  const [reservationToken] = useState(createReservationToken)
+  const [reservationToken, setReservationToken] = useState(createReservationToken)
   const [reservationBusy, setReservationBusy] = useState(false)
   const [reservationError, setReservationError] = useState<string | null>(null)
   const itemsRef = useRef(items)
@@ -152,6 +152,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const clear = () => {
     commitItems([])
     setReservationError(null)
+    const token = crypto.randomUUID()
+    cartStorage.setItem(RESERVATION_ID_KEY, token)
+    setReservationToken(token)
   }
 
   const itemCount = useMemo(() => items.reduce((sum, item) => sum + item.quantity, 0), [items])

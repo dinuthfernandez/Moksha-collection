@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.routers import webhooks
 from app.services import creator_vendor_webhook as worker
+from app.services import vendor_creator_stock
 from app.services.vendor_creator_stock import CreatorStockError
 
 
@@ -44,6 +45,68 @@ class CreatorVendorWebhookTests(unittest.TestCase):
 
 
 class CreatorVendorWorkerTests(unittest.TestCase):
+    def test_request_passes_and_reads_creator_pagination_cursor(self):
+        response = MagicMock()
+        response.read.return_value = b'{"code":3000,"data":[]}'
+        response.headers = {"record_cursor": "next-cursor"}
+        context = MagicMock()
+        context.__enter__.return_value = response
+        with patch.object(vendor_creator_stock, "_token", return_value="token"), \
+             patch.object(vendor_creator_stock.request, "urlopen", return_value=context) as open_url:
+            result, cursor = vendor_creator_stock._request_with_cursor(
+                "https://example.test/report", cursor="previous-cursor"
+            )
+        self.assertEqual(result["code"], 3000)
+        self.assertEqual(cursor, "next-cursor")
+        self.assertEqual(open_url.call_args.args[0].get_header("Record_cursor"), "previous-cursor")
+
+    def test_reconciliation_queues_all_report_pages_once(self):
+        db = MagicMock()
+        pages = [
+            ({"code": 3000, "data": [{"ID": "123"}, {"ID": "456"}]}, "next"),
+            ({"code": 3000, "data": [{"ID": "456"}, {"ID": "789"}]}, None),
+        ]
+        with patch.object(worker, "_base_url", return_value="https://example.test"), \
+             patch.object(worker, "_request_with_cursor", side_effect=pages) as fetch, \
+             patch.object(worker, "get_supabase", return_value=db):
+            self.assertEqual(worker.enqueue_creator_vendor_reconciliation(), 3)
+        self.assertEqual(fetch.call_args_list[1].kwargs["cursor"], "next")
+        self.assertEqual(db.rpc.call_count, 3)
+        db.rpc.assert_any_call("enqueue_creator_vendor_snapshot", {"p_record_id": "789"})
+
+    def test_reconciliation_rejects_repeated_cursor_without_queueing(self):
+        db = MagicMock()
+        page = ({"code": 3000, "data": [{"ID": "123"}]}, "same")
+        with patch.object(worker, "_base_url", return_value="https://example.test"), \
+             patch.object(worker, "_request_with_cursor", side_effect=[page, page]), \
+             patch.object(worker, "get_supabase", return_value=db):
+            with self.assertRaises(CreatorStockError):
+                worker.enqueue_creator_vendor_reconciliation()
+        db.rpc.assert_not_called()
+
+    def test_completed_report_reconciles_product_visibility(self):
+        db = MagicMock()
+        db.rpc.return_value.execute.return_value.data = True
+        page = ({"code": 3000, "data": [{"ID": "123"}]}, None)
+        with patch.object(worker, "_base_url", return_value="https://example.test"), \
+             patch.object(worker, "_request_with_cursor", return_value=page), \
+             patch.object(worker, "get_supabase", return_value=db), \
+             patch.object(worker, "get_settings", return_value=SimpleNamespace(creator_vendor_product_sync_enabled=True, creator_vendor_stock_operations_enabled=False)), \
+             patch.object(worker, "invalidate_catalog") as invalidate:
+            self.assertEqual(worker.enqueue_creator_vendor_reconciliation(), 1)
+        db.rpc.assert_any_call("reconcile_creator_vendor_report", {"p_record_ids": ["123"]})
+        invalidate.assert_called_once()
+
+    def test_reconciliation_rejects_invalid_record_without_queueing(self):
+        db = MagicMock()
+        page = ({"code": 3000, "data": [{"ID": "../123"}]}, None)
+        with patch.object(worker, "_base_url", return_value="https://example.test"), \
+             patch.object(worker, "_request_with_cursor", return_value=page), \
+             patch.object(worker, "get_supabase", return_value=db):
+            with self.assertRaises(CreatorStockError):
+                worker.enqueue_creator_vendor_reconciliation()
+        db.rpc.assert_not_called()
+
     def test_requires_every_requested_field(self):
         with patch.object(worker, "_base_url", return_value="https://example.test"), \
              patch.object(worker, "_request", return_value={"data": {"ID": "123"}}):
@@ -62,6 +125,46 @@ class CreatorVendorWorkerTests(unittest.TestCase):
         db.rpc.assert_any_call("complete_creator_vendor_snapshot", {
             "p_record_id": "123", "p_lease_token": "lease", "p_generation": 2, "p_record": {"ID": "123"}
         })
+
+    def test_worker_commits_approved_product_with_snapshot(self):
+        db = MagicMock()
+        job = {"creator_record_id": "123", "lease_token": "lease", "generation": 2, "attempts": 1}
+        db.rpc.side_effect = lambda name, *args: SimpleNamespace(
+            execute=lambda: SimpleNamespace(data=[job] if name == "claim_creator_vendor_snapshot" else True)
+        )
+        db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [{"id": "product"}]
+        with patch.object(worker, "get_supabase", return_value=db), \
+             patch.object(worker, "get_settings", return_value=SimpleNamespace(creator_vendor_product_sync_enabled=True, creator_vendor_stock_operations_enabled=True)), \
+             patch.object(worker, "fetch_creator_record", return_value={"ID": "123"}), \
+             patch.object(worker, "prepare_creator_vendor_product", return_value={"name": "item"}), \
+             patch.object(worker, "write_creator_website_product_id", return_value=False):
+            self.assertTrue(worker.process_creator_vendor_event())
+        db.rpc.assert_any_call("complete_creator_vendor_product_snapshot", {
+            "p_record_id": "123", "p_lease_token": "lease", "p_generation": 2,
+            "p_record": {"ID": "123"}, "p_product": {"name": "item"},
+        })
+        db.rpc.assert_any_call("publish_creator_vendor_product", {
+            "p_record_id": "123", "p_product_id": "product", "p_generation": 2,
+        })
+
+    def test_failed_website_link_write_requeues_a_committed_snapshot(self):
+        db = MagicMock()
+        job = {"creator_record_id": "123", "lease_token": "lease", "generation": 2, "attempts": 1}
+        db.rpc.side_effect = lambda name, *args: SimpleNamespace(
+            execute=lambda: SimpleNamespace(data=[job] if name == "claim_creator_vendor_snapshot" else True)
+        )
+        db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [{"id": "product"}]
+        db.table.return_value.update.return_value.eq.return_value.is_.return_value.execute.return_value.data = [{}]
+        with patch.object(worker, "get_supabase", return_value=db), \
+             patch.object(worker, "get_settings", return_value=SimpleNamespace(creator_vendor_product_sync_enabled=True)), \
+             patch.object(worker, "fetch_creator_record", return_value={"ID": "123"}), \
+             patch.object(worker, "prepare_creator_vendor_product", return_value={"name": "item"}), \
+             patch.object(worker, "write_creator_website_product_id", side_effect=CreatorStockError("update denied")), \
+             self.assertLogs(worker.logger, level="ERROR"):
+            self.assertTrue(worker.process_creator_vendor_event())
+        db.rpc.assert_any_call("enqueue_creator_vendor_snapshot", {"p_record_id": "123"})
+        update = db.table.return_value.update.call_args.args[0]
+        self.assertEqual(update["last_error"], "update denied")
 
     def test_fetch_failure_is_saved_and_retried(self):
         db = MagicMock()

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { BarChart3, ClipboardList, LogOut, Package, Plus, Store } from 'lucide-react'
-import { getVendorDashboard, imageData, sendProductRequest, vendorLogout, vendorToken, type StoreCategory, type VendorDashboardData } from '../api/vendors'
+import { getVendorDashboard, imageData, recordVendorStockSale, sendProductRequest, vendorLogout, vendorToken, type StoreCategory, type VendorDashboardData } from '../api/vendors'
 import VisitsChart from '../components/vendor/VisitsChart'
 import './Vendor.css'
 
@@ -14,6 +14,7 @@ export default function VendorDashboard() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [saleQuantities, setSaleQuantities] = useState<Record<string, string>>({})
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [material, setMaterial] = useState('')
@@ -51,6 +52,27 @@ export default function VendorDashboard() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not submit request') }
     finally { setBusy(false) }
   }
+  async function recordSale(productId: string) {
+    setError(''); setMessage('')
+    const quantity = Number(saleQuantities[productId])
+    if (!Number.isInteger(quantity) || quantity < 1) { setError('Enter a whole number greater than zero.'); return }
+    const key = `moksha-vendor-stock-sale:${productId}`
+    setBusy(true)
+    try {
+      const saved = sessionStorage.getItem(key)
+      const pending: { id: string; quantity: number } = saved ? JSON.parse(saved) : { id: crypto.randomUUID(), quantity }
+      if (pending.quantity !== quantity) throw new Error('Retry the previous quantity first; its result is not yet confirmed.')
+      if (!saved) sessionStorage.setItem(key, JSON.stringify(pending))
+      const result = await recordVendorStockSale(productId, quantity, pending.id)
+      sessionStorage.removeItem(key)
+      setSaleQuantities((current) => ({ ...current, [productId]: '' }))
+      setMessage(result.status === 'completed'
+        ? 'Stock updated in Zoho Creator.'
+        : 'Stock update queued. Please wait for synchronization before making another change.')
+      await load()
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update stock') }
+    finally { setBusy(false) }
+  }
   const updateVariant = (index: number, patch: Partial<Variant>) => setVariants((current) => current.map((item, i) => i === index ? { ...item, ...patch } : item))
   return <div className="vendor-shell">
     <header className="vendor-topbar"><Link to="/" className="vendor-brand">MOKSHA <span>PARTNERS</span></Link><button className="vendor-logout" onClick={logout}><LogOut size={17} /> Sign out</button></header>
@@ -72,7 +94,13 @@ export default function VendorDashboard() {
           </section>
           <section className="vendor-card" id="vendor-products"><div className="vendor-section-head"><h2>Live products</h2><Store size={20} /></div>
             <p className="vendor-muted">Approved products will appear here after the stock and website integration stages.</p>
-            {data.products.length ? <div className="vendor-list">{data.products.map((item) => <article key={item.id}><strong>{item.name}</strong><span>{Number(item.price).toFixed(3)} BHD · {item.stock_quantity} available</span></article>)}</div> : <p className="vendor-empty">No live products yet.</p>}
+            {data.products.length ? <div className="vendor-list">{data.products.map((item) => <article key={item.id}>
+              <strong>{item.name}</strong><span>{Number(item.price).toFixed(3)} BHD · {item.stock_quantity} available</span>
+              <form className="vendor-form" onSubmit={(event) => { event.preventDefault(); void recordSale(item.id) }}>
+                <label>Sold outside website<input type="number" min="1" step="1" value={saleQuantities[item.id] ?? ''} onChange={(event) => setSaleQuantities((current) => ({ ...current, [item.id]: event.target.value }))} required /></label>
+                <button className="vendor-button" disabled={busy}>Reduce stock</button>
+              </form>
+            </article>)}</div> : <p className="vendor-empty">No live products yet.</p>}
           </section>
         </div>
         <section className="vendor-card" id="vendor-requests"><div className="vendor-section-head"><div><span className="vendor-eyebrow">Grow your collection</span><h2>Request a product</h2></div></div>

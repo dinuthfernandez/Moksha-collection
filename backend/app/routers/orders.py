@@ -1,21 +1,24 @@
 import asyncio
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from postgrest.exceptions import APIError
 
-from ..config import get_settings
+from ..config import Settings, get_settings
 from ..database import get_supabase
 from ..deps import get_current_customer
 from ..schemas import CustomerOrderCancelIn, OrderDetailOut, OrderIn, OrderOut
 from ..services.email import send_sales_email
 from ..services.email_templates import render_order_placed_email
-from ..services.zoho_inventory import create_invoice_for_order, validate_zoho_inventory_connection
+from ..services.zoho_inventory import create_invoice_for_order, validate_vendor_invoice_item, validate_zoho_inventory_connection
 from ..services.zoho_creator import push_online_order
 from ..services.coupons import calculate_coupon_discount, get_current_coupons, select_coupon
 from ..services.discounts import effective_price
 from ..services.order_inventory import load_order_items, refresh_order_return_status, restock_order_items
 
 router = APIRouter(prefix="/orders", tags=["orders"])
+logger = logging.getLogger(__name__)
 
 
 def _get_delivery_charge(supabase, delivery_type: str, subtotal_amount: float) -> float:
@@ -40,6 +43,17 @@ def _get_return_window_days(supabase) -> int:
     if not result.data:
         return 7
     return int(result.data[0].get("return_window_days") or 7)
+
+
+def _ensure_checkout_supported(products: list[dict], settings: Settings | None = None) -> None:
+    if not any(product.get("vendor_id") for product in products):
+        return
+    settings = settings or get_settings()
+    if not settings.creator_vendor_product_sync_enabled or not settings.creator_vendor_stock_operations_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Vendor product checkout is unavailable until Creator product sync and stock operations are enabled.",
+        )
 
 
 @router.get("/zoho-status")
@@ -74,6 +88,19 @@ async def create_order(payload: OrderIn, customer: dict = Depends(get_current_cu
     if missing:
         raise HTTPException(status_code=404, detail=f"Product(s) not found: {', '.join(missing)}")
 
+    settings = get_settings()
+    _ensure_checkout_supported(list(products_by_id.values()), settings)
+    is_vendor_order = any(product.get("vendor_id") for product in products_by_id.values())
+    vendor_invoice_item_id = None
+    if is_vendor_order:
+        try:
+            vendor_invoice_item_id = await asyncio.to_thread(validate_vendor_invoice_item)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Vendor checkout is unavailable because its invoice item is not configured correctly.",
+            ) from exc
+
     reservations = (
         supabase.table("cart_stock_reservations")
         .select("product_id,quantity")
@@ -89,7 +116,8 @@ async def create_order(payload: OrderIn, customer: dict = Depends(get_current_cu
     for item in payload.items:
         requested_by_product[item.product_id] = requested_by_product.get(item.product_id, 0) + item.quantity
     if reserved_by_product != requested_by_product:
-        raise HTTPException(status_code=409, detail="Your cart reservation expired or changed. Return to your cart and try again.")
+        if not is_vendor_order:
+            raise HTTPException(status_code=409, detail="Your cart reservation expired or changed. Return to your cart and try again.")
 
     subtotal_amount = 0.0
     order_items_records = []
@@ -108,10 +136,11 @@ async def create_order(payload: OrderIn, customer: dict = Depends(get_current_cu
                 "price": price,
             }
         )
-        if product.get("zoho_item_id"):
+        invoice_item_id = vendor_invoice_item_id if product.get("vendor_id") else product.get("zoho_item_id")
+        if invoice_item_id:
             zoho_line_items.append(
                 {
-                    "item_id": product["zoho_item_id"],
+                    "item_id": invoice_item_id,
                     "name": product["name"],
                     "quantity": item.quantity,
                     "rate": price,
@@ -159,32 +188,54 @@ async def create_order(payload: OrderIn, customer: dict = Depends(get_current_cu
             }
         )
 
-    order_result = supabase.table("orders").insert(order_values).execute()
-    if not order_result.data:
-        raise HTTPException(status_code=500, detail="Could not create the order")
-    order = order_result.data[0]
-
-    for record in order_items_records:
-        supabase.table("order_items").insert({**record, "order_id": order["id"]}).execute()
-
-    try:
-        consumed = supabase.rpc(
-            "consume_cart_stock_reservations", {"p_cart_id": str(payload.reservation_token)}
-        ).execute().data
-        consumed_count = consumed[0] if isinstance(consumed, list) and consumed else consumed
-        if consumed_count != len(reserved_by_product):
-            raise RuntimeError("Cart reservations changed during checkout")
-    except Exception as exc:
-        supabase.table("orders").delete().eq("id", order["id"]).execute()
-        raise HTTPException(status_code=409, detail="Your cart reservation expired. Please review your cart and try again.") from exc
+    if is_vendor_order:
+        if len(zoho_line_items) != len(order_items_records):
+            raise HTTPException(status_code=503, detail="A product is unavailable for invoicing. Please contact support.")
+        try:
+            checkout = supabase.rpc("create_vendor_checkout", {
+                "p_cart_id": str(payload.reservation_token), "p_order": order_values,
+                "p_items": order_items_records, "p_expected": requested_by_product,
+                "p_invoice_lines": zoho_line_items,
+            }).execute().data
+        except APIError as exc:
+            if any(code in str(exc) for code in (
+                "cart_reservations_changed", "vendor_stock_sync_in_progress",
+                "vendor_product_unavailable_or_syncing", "checkout_idempotency_mismatch",
+            )):
+                raise HTTPException(status_code=409, detail="Your cart reservation changed or is still syncing. Please review your cart and try again.") from exc
+            logger.exception("Could not create vendor checkout")
+            raise HTTPException(status_code=503, detail="Order placement is temporarily unavailable. Please try again.") from exc
+        if not isinstance(checkout, dict) or not isinstance(checkout.get("order"), dict) or not checkout["order"].get("id"):
+            raise HTTPException(status_code=500, detail="Could not create the order")
+        order = checkout["order"]
+        if checkout.get("created") is False:
+            return order
+        if checkout.get("created") is not True:
+            raise HTTPException(status_code=500, detail="Could not determine whether the order was created")
+    else:
+        order_result = supabase.table("orders").insert(order_values).execute()
+        if not order_result.data:
+            raise HTTPException(status_code=500, detail="Could not create the order")
+        order = order_result.data[0]
+        for record in order_items_records:
+            supabase.table("order_items").insert({**record, "order_id": order["id"]}).execute()
+        try:
+            consumed = supabase.rpc(
+                "consume_cart_stock_reservations", {"p_cart_id": str(payload.reservation_token)}
+            ).execute().data
+            consumed_count = consumed[0] if isinstance(consumed, list) and consumed else consumed
+            if consumed_count != len(reserved_by_product):
+                raise RuntimeError("Cart reservations changed during checkout")
+        except Exception as exc:
+            supabase.table("orders").delete().eq("id", order["id"]).execute()
+            raise HTTPException(status_code=409, detail="Your cart reservation expired. Please review your cart and try again.") from exc
 
     zoho_invoice_id = None
     zoho_invoice_number = None
-    settings = get_settings()
     zoho_configured = all(
         [settings.zoho_client_id, settings.zoho_client_secret, settings.zoho_refresh_token, settings.zoho_organization_id]
     )
-    if zoho_configured and zoho_line_items:
+    if not is_vendor_order and zoho_configured and zoho_line_items:
         try:
             invoice = await asyncio.to_thread(
                 create_invoice_for_order,

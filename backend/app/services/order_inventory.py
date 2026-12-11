@@ -42,12 +42,14 @@ def _zoho_client():
 
 def _restock_items(supabase, zoho_client, order_id: str, items: list[dict]) -> None:
     for item in items:
+        if item.get("vendor_id"):
+            continue
         product_id = item.get("product_id")
         if not product_id:
             continue
         product_result = (
             supabase.table("products")
-            .select("stock_quantity,zoho_item_id")
+            .select("stock_quantity,zoho_item_id,vendor_id")
             .eq("id", product_id)
             .limit(1)
             .execute()
@@ -55,6 +57,8 @@ def _restock_items(supabase, zoho_client, order_id: str, items: list[dict]) -> N
         if not product_result.data:
             continue
         product = product_result.data[0]
+        if product.get("vendor_id"):
+            raise RuntimeError("Vendor order item is missing vendor ownership")
         quantity = int(item.get("quantity") or 0)
         new_stock = (product.get("stock_quantity") or 0) + quantity
         supabase.table("products").update({"stock_quantity": new_stock}).eq("id", product_id).execute()
@@ -119,9 +123,11 @@ def complete_item_returns(supabase, order_id: str, item_ids: list[str] | None = 
         zoho_client = _zoho_client()
         _restock_items(supabase, zoho_client, order_id, claimed)
     except Exception:
-        supabase.table("order_items").update({"return_status": "requested", "return_completed_at": None}).in_(
-            "id", [item["id"] for item in claimed]
-        ).execute()
+        main_item_ids = [item["id"] for item in claimed if not item.get("vendor_id")]
+        if main_item_ids:
+            supabase.table("order_items").update({"return_status": "requested", "return_completed_at": None}).in_(
+                "id", main_item_ids
+            ).execute()
         refresh_order_return_status(supabase, order_id)
         raise
 

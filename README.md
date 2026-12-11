@@ -78,10 +78,35 @@ the private `creator_vendor_snapshots` table using a separate
 the endpoint and its retry worker; leave it off until deployment and testing.
 The webhook returns 202 only after queuing, not after synchronization. Creator's
 report must expose all fields listed in `creator/Vendor_stock_fields.md`.
-Snapshots include Creator image references, not copied images. This is not a
-storefront product sync, stock reservation, deletion handler, or hourly sync.
-The existing outbound approval job skips Creator form workflows, so its inserts
-are not automatically captured by this webhook.
+Snapshots include Creator image references, not copied images. Hourly Creator
+reconciliation queues the report records for snapshot refresh when Creator
+credentials are configured; set `CREATOR_VENDOR_RECONCILIATION_ENABLED=false`
+to stop it. This is not a storefront product sync, stock reservation, or
+deletion handler.
+The existing outbound approval job skips Creator form workflows. Migration 034
+queues an inbound snapshot when a transfer completes, without relying on those
+workflows.
+
+Apply migrations `034_creator_vendor_products.sql`,
+`035_vendor_stock_operations.sql`, `036_vendor_checkout.sql`, and
+`037_vendor_publish.sql`, in order, after migration 033. Back up the database
+and confirm the target Supabase project before running them; migrations are not
+applied automatically.
+
+The backend defaults `CREATOR_VENDOR_PRODUCT_SYNC_ENABLED` and
+`CREATOR_VENDOR_STOCK_OPERATIONS_ENABLED` to `false`. Enable both only after
+all four migrations are applied and the Creator report/form permissions and
+`ZOHO_VENDOR_INVOICE_ITEM_ID` are configured. The invoice item must be an
+active Zoho Inventory service item. The product worker only publishes an
+approved, linked product after its Creator stock snapshot is synchronized.
+The stock worker handles website reservations, vendor stock adjustments,
+cancellation/return restocks, and invoice retries; the admin vendor page shows
+pending conflicts and invoice issues for recovery. Vendor invoices are emailed
+to the customer's account email with the PDF attachment; a missing address or
+Zoho delivery failure remains visible as a retryable admin invoice issue.
+Creator stock updates
+require report-update OAuth permission. Direct Creator edits can still race
+website stock updates; they are not a distributed transaction.
 
 The Clothing, Accessories and Sarees landing pages list their existing Moksha
 collection alongside vendor shops. A vendor store visit is counted once per
@@ -90,11 +115,13 @@ the dashboard and admin show the all-time total and the last 30 UTC days.
 These are visits, not verified unique customers, and tracking begins when
 this feature is deployed; it cannot recover earlier visits.
 
-Vendor product publishing, website checkout, stock adjustment, order assignment
-and ongoing Creator stock synchronization are subsequent stages. Until those
-are implemented, the vendor dashboard's live products and orders cannot
-populate automatically. Do not manually publish vendor-owned products for
-sale before their stock and checkout flow is complete.
+Hourly Creator reconciliation remains enabled by default when Creator
+credentials are configured. It refreshes snapshots and reconciles missing
+report records; it does not reserve stock or replace the inbound webhook.
+Enable `CREATOR_VENDOR_WEBHOOK_ENABLED` and set a separate
+`CREATOR_VENDOR_WEBHOOK_SECRET` if Creator is configured to send change
+notifications. A webhook response of 202 means the event was queued, not that
+the product has already appeared in the storefront.
 
 ### Product search
 Search groups matching products with the same non-empty Zoho product group name into
