@@ -947,7 +947,6 @@ ALLOWED_SUBCATEGORIES: dict[str, dict[str, str]] = {
         "necklace": "Necklace",
         "bangles": "Bangles",
         "hair-accessories": "Hair Accessories",
-        "glass-bangles": "Glass Bangles",
         "tic-tac": "Tic Tac",
         "bracelet": "Bracelet",
         "eye-liner": "Eye Liner",
@@ -1034,7 +1033,7 @@ _CATEGORY_IMAGES: dict[str, str] = {
             "2-piece-set": "jpg", "dhavani-set": "jpeg",
             "kaftan": "jpg", "skirt-top": "jpg",
             "bindi": "jpg", "earrings": "jpg", "necklace": "jpg", "bangles": "jpg",
-            "glass-bangles": "jpg", "tic-tac": "jpg", "eye-liner": "jpg",
+            "tic-tac": "jpg", "eye-liner": "jpg",
             "safety-pin": "jpg", "nose-pin": "jpg", "ear-supporters": "jpg",
             "anklets": "jpg", "hip-chain": "jpg", "nettichutti": "jpg", "sticker": "jpg", "saree-pin": "jpg",
         }.items()
@@ -1087,7 +1086,6 @@ _CATEGORY_DISPLAY_ORDER = (
     ("clothing", "kaftan"),
     ("clothing", "skirt-top"),
     ("accessories", "bindi"),
-    ("accessories", "glass-bangles"),
     ("accessories", "tic-tac"),
     ("accessories", "eye-liner"),
     ("accessories", "safety-pin"),
@@ -1325,6 +1323,10 @@ def _category_fields(item: dict[str, Any], subcategories_seen: dict[tuple[str, s
     sub_subcategory_name = _extract_sub_subcategory_name(item)
     hierarchy_valid = not sub_subcategory_name or bool(category_slug and subcategory_name)
     raw_sub_slug = _slugify(subcategory_name, "") if subcategory_name else ""
+    if raw_sub_slug in ("glass-bangles", "glass-bangle"):
+        subcategory_name, sub_subcategory_name = "Bangles", sub_subcategory_name or "Glass Bangle"
+        raw_sub_slug = "bangles"
+        hierarchy_valid = bool(category_slug)
     if _SUBCATEGORY_ALIASES.get(raw_sub_slug, raw_sub_slug) in SAREE_SUBCATEGORY_SLUGS:
         category_slug = "saree"
     subcategory_name, subcategory_slug = _normalize_subcategory(category_slug, subcategory_name)
