@@ -124,7 +124,7 @@ export default function HomeTest() {
           {houses.map((house) => (
             <article key={house.id} className={`test-house test-house--${house.id}`}>
               <div className="test-house-photo">
-                <img src={house.housePhoto} alt={house.housePhotoAlt} loading="lazy" />
+                <img src={house.housePhoto} alt={house.housePhotoAlt} />
               </div>
               <div className="test-house-content">
                 <div className="test-house-logo">

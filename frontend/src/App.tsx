@@ -61,6 +61,7 @@ function AppShell() {
   const { isLoading: authLoading } = useAuth()
   const [dataReady, setDataReady] = useState(false)
   const [minElapsed, setMinElapsed] = useState(false)
+  const [imagesReady, setImagesReady] = useState(false)
   const [splashDone, setSplashDone] = useState(false)
 
   useEffect(() => {
@@ -78,7 +79,36 @@ function AppShell() {
     }
   }, [])
 
-  const ready = dataReady && minElapsed && !authLoading
+  // Keep the splash until the banner and the visible page images have loaded, for at most 12 seconds.
+  useEffect(() => {
+    let stable = 0
+    let bannerLoaded = window.location.pathname !== '/'
+    if (!bannerLoaded) {
+      const banner = new Image()
+      banner.onload = banner.onerror = () => { bannerLoaded = true }
+      banner.src = window.matchMedia('(max-width: 1024px)').matches
+        ? '/assets/category-tiles/home-banner-launch-mobile.png'
+        : '/assets/category-tiles/home-banner-launch.png'
+    }
+    const pending = () =>
+      Array.from(document.images).filter((img) => {
+        if (img.closest('.splash-wrap') || img.complete) return false
+        const rect = img.getBoundingClientRect()
+        return rect.top < window.innerHeight * 1.5 && rect.bottom > 0
+      }).length
+    const poll = window.setInterval(() => {
+      const hasPageContent = document.querySelector('main.page') !== null
+      stable = bannerLoaded && hasPageContent && pending() === 0 ? stable + 1 : 0
+      if (stable >= 3) setImagesReady(true)
+    }, 150)
+    const max = window.setTimeout(() => setImagesReady(true), 12000)
+    return () => {
+      window.clearInterval(poll)
+      window.clearTimeout(max)
+    }
+  }, [])
+
+  const ready = dataReady && minElapsed && imagesReady && !authLoading
   useEffect(() => {
     if (!ready) return
     const id = window.setTimeout(() => setSplashDone(true), 450)
