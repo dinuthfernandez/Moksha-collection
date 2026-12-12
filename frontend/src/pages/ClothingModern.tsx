@@ -356,13 +356,7 @@ export default function ClothingModern({ type = 'clothing' }: { type?: PageType 
 
   useEffect(() => {
     let mounted = true
-    const request = type === 'clothing'
-      ? Promise.all([getCategoryTree('clothing'), getCategoryTree('saree')])
-        .then(([clothing, saree]) => [
-          ...clothing,
-          ...saree.filter((c) => c.slug !== 'saree-others'),
-        ].sort((a, b) => a.display_order - b.display_order))
-      : getCategoryTree(type)
+    const request = getCategoryTree(type)
     request
       .then((data) => mounted && setCategories(data))
       .catch(() => mounted && setCategories([]))

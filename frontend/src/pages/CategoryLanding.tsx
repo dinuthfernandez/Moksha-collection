@@ -87,15 +87,7 @@ export default function CategoryLanding({ type }: { type: 'clothing' | 'saree' }
 
   useEffect(() => {
     let mounted = true
-    const categoryRequest = type === 'clothing'
-      ? Promise.all([getCategoryTree('clothing'), getCategoryTree('saree')])
-        .then(([clothingCategories, sareeCategories]) => (
-          [
-            ...clothingCategories,
-            ...sareeCategories.filter((category) => category.slug !== 'saree-others'),
-          ].sort((a, b) => a.display_order - b.display_order)
-        ))
-      : getCategoryTree(type)
+    const categoryRequest = getCategoryTree(type)
     categoryRequest
       .then((data) => mounted && setCategories(data))
       .catch(() => mounted && setCategories([]))
