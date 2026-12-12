@@ -78,7 +78,7 @@ class ZohoImageSyncTests(unittest.TestCase):
         valid = {**item, "cf_product_sub_category": "Pant"}
         fields = zoho_inventory._category_fields(valid, {})
         self.assertTrue(fields["category_hierarchy_valid"])
-        self.assertEqual(fields["subcategory_slug"], "pant")
+        self.assertEqual(fields["subcategory_slug"], "bottom-wear")
         self.assertEqual(fields["sub_subcategory_name"], "Flower Design")
         self.assertTrue(zoho_inventory._category_fields(self.item, {})["category_hierarchy_valid"])
         self.assertFalse(zoho_inventory._category_fields({**valid, "cf_product_category": ""}, {})["category_hierarchy_valid"])

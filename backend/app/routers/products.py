@@ -27,7 +27,7 @@ def _with_discounts(result: ProductListOut) -> ProductListOut:
 _SEARCH_ALIASES = {
     "sari": "saree", "sarees": "saree", "saris": "saree", "kurthi": "kurti", "kurta": "kurti", "kurtis": "kurti",
     "kaftans": "kaftan", "frocks": "frock", "dresses": "dress", "tops": "top", "pants": "pant", "bangle": "bangles",
-    "earring": "earrings", "stud": "studs", "bracelet": "bracelets", "necklaces": "necklace", "mundu": "mundu",
+    "earring": "earrings", "stud": "studs", "bracelets": "bracelet", "necklaces": "necklace", "mundu": "mundu",
     "pavada": "pavada", "pavadai": "pavada", "pattupavada": "pavada-blouse",
     "dupata": "dupatta", "duppatta": "dupatta",
 }

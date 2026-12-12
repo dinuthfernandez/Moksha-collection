@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 const GROUPS = [
   [
-    { name: 'Kurti', type: 'clothing', slug: 'kurti' },
+    { name: 'Tops & Kurties', type: 'clothing', slug: 'tops-kurties' },
     { name: 'Earrings', type: 'accessories', slug: 'earrings' },
     { name: 'Saree', type: 'saree', slug: 'saree' },
   ],

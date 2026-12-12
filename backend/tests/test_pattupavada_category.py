@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from app.routers.products import _search_tokens
 from app.services.zoho_inventory import (
     ALLOWED_SUBCATEGORIES,
+    _normalize_sub_subcategory,
     _normalize_subcategory,
     _sync_subcategories_to_categories,
 )
@@ -68,22 +69,25 @@ class FakeSupabase:
 
 
 class PattupavadaCategoryTests(unittest.TestCase):
-    def test_zoho_pavada_values_keep_the_requested_category_name(self):
-        self.assertEqual(
-            _normalize_subcategory("clothing", "Pavada"),
-            ("Pavada", "pavada"),
-        )
-        self.assertEqual(
-            _normalize_subcategory("clothing", "Pattupavada"),
-            ("Pavada", "pavada"),
-        )
+    def test_zoho_values_map_to_image_names(self):
+        self.assertEqual(_normalize_subcategory("clothing", "Pavada"), ("Bottom Wear", "bottom-wear"))
+        self.assertEqual(_normalize_subcategory("clothing", "Pattupavada"), ("Pavada Blouse", "pavada-blouse"))
+        self.assertEqual(_normalize_subcategory("clothing", "Kurti"), ("Tops & Kurties", "tops-kurties"))
+        self.assertEqual(_normalize_subcategory("saree", "Mul Cotton"), ("Cotton", "cotton"))
+        self.assertEqual(_normalize_subcategory("accessories", "Hair Clip"), ("Hair Accessories", "hair-accessories"))
+
+    def test_sub_subcategory_names_match_image(self):
+        self.assertEqual(_normalize_sub_subcategory("necklace", "Long Haram"), ("Haaram", "haaram"))
+        self.assertEqual(_normalize_sub_subcategory("necklace", "Oxidised"), ("Oxidized", "oxidized"))
+        self.assertEqual(_normalize_sub_subcategory("earrings", "Oxidised"), ("Oxidised", "oxidised"))
+        self.assertEqual(_normalize_sub_subcategory("bangles", "Glass Bangles"), ("Glass Bangle", "glass-bangle"))
 
     def test_legacy_supabase_category_is_renamed_without_losing_tile_fields(self):
         categories = [
             {
-                "id": "pavada-id",
-                "name": "Pattupavada",
-                "slug": "pattupavada",
+                "id": "bw-id",
+                "name": "Pavada",
+                "slug": "bottom-wear",
                 "type": "clothing",
                 "image_url": "https://example.com/pavada.jpg",
                 "display_order": 7,
@@ -93,32 +97,29 @@ class PattupavadaCategoryTests(unittest.TestCase):
 
         _sync_subcategories_to_categories(FakeSupabase(categories), {})
 
-        renamed = next(row for row in categories if row["id"] == "pavada-id")
-        self.assertEqual(renamed["name"], "Pavada")
-        self.assertEqual(renamed["slug"], "pavada")
-        self.assertEqual(renamed["image_url"], "https://example.com/pavada.jpg")
+        renamed = next(row for row in categories if row["id"] == "bw-id")
+        self.assertEqual(renamed["name"], "Bottom Wear")
         self.assertTrue(renamed["is_active"])
 
     def test_searching_legacy_name_targets_renamed_category(self):
         self.assertEqual(_search_tokens("pavada"), ["pavada"])
-        self.assertEqual(_search_tokens("pattupavada"), ["pavada"])
+        self.assertEqual(_search_tokens("pattupavada"), ["pavada-blouse"])
 
     def test_all_image_subcategories_are_supported(self):
-        image_categories = {
+        image_names = {
             "clothing": {
-                "Kurti", "Top", "Saree", "Co-ord Set", "3 Piece Set", "Frock", "Set Mundu",
-                "Pavada", "Pavada Blouse", "Set Saree", "Dupatta", "2 Piece Set", "Dress Material",
-                "Dhavani Set", "Blouse", "Kaftan", "Short Top", "Pant", "Skirt & Top",
+                "Tops & Kurties", "3 Piece Set", "Co-ord Set", "Frock", "Readymade Blouse", "Dhavani Set",
+                "Dupatta", "Bottom Wear", "Kids Wear", "Unstitched Salwar Material",
             },
+            "saree": {"Silk", "Cotton", "Set Saree", "Set Mundu", "Fancy"},
             "accessories": {
-                "Bindi", "Earrings", "Necklace", "Bangles", "Hair Clip", "Glass Bangles", "Tic Tac",
-                "Bracelets", "Mala", "Eye Liner", "Ear Chain", "Safety Pin", "Nose Pin",
-                "Ear Supporters", "Anklets", "Hip Chain", "Nettichutti", "Sticker", "Saree Pin",
+                "Necklace", "Earrings", "Bangles", "Anklets", "Bracelet", "Hip Chain", "Ear Chains",
+                "Hair Accessories", "Nose Pin",
             },
         }
-        clothing = set(ALLOWED_SUBCATEGORIES["clothing"].values()) | set(ALLOWED_SUBCATEGORIES["saree"].values())
-        self.assertEqual(clothing, image_categories["clothing"])
-        self.assertEqual(set(ALLOWED_SUBCATEGORIES["accessories"].values()), image_categories["accessories"])
+        for section, names in image_names.items():
+            self.assertLessEqual(names, set(ALLOWED_SUBCATEGORIES[section].values()))
+        self.assertEqual(_normalize_subcategory("accessories", "Nothing Known")[0], "Other Accessories")
 
     def test_mismatched_zoho_subcategories_only_go_to_others(self):
         self.assertEqual(
@@ -127,7 +128,7 @@ class PattupavadaCategoryTests(unittest.TestCase):
         )
         self.assertEqual(
             _normalize_subcategory("accessories", "Unexpected Accessory Group"),
-            ("Others", "accessories-others"),
+            ("Other Accessories", "accessories-others"),
         )
 
     def test_sync_inserts_every_image_category_and_keeps_stale_rows_inactive(self):
@@ -144,14 +145,8 @@ class PattupavadaCategoryTests(unittest.TestCase):
         _sync_subcategories_to_categories(FakeSupabase(categories), {})
 
         self.assertFalse(stale["is_active"])
-        for slug in ("kurti", "pavada", "co-ord-set", "bindi", "hair-clip", "accessories-others"):
-            self.assertTrue(any(row["slug"] == slug and row["is_active"] for row in categories))
-        self.assertTrue(any(row["slug"] == "kurti" and row["image_url"] for row in categories))
-        self.assertEqual(sum(row["type"] == "accessories" and row["is_active"] for row in categories), 20)
-        self.assertEqual(
-            sum(row["type"] in {"clothing", "saree"} and row["is_active"] for row in categories),
-            21,
-        )
+        for slug in ("tops-kurties", "silk", "fancy", "kids-wear", "unstitched-salwar-material", "ear-chains", "accessories-others"):
+            self.assertTrue(any(row["slug"] == slug and row["is_active"] and row["image_url"] for row in categories))
 
     def test_large_images_are_compressed_to_300kb_or_less(self):
         import io

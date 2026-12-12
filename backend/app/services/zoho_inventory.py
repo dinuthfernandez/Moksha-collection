@@ -899,31 +899,31 @@ def set_automatic_sync_enabled(enabled: bool) -> None:
 
 ALLOWED_SUBCATEGORIES: dict[str, dict[str, str]] = {
     "clothing": {
-        "kurti": "Kurti",
-        "top": "Top",
-        "co-ord-set": "Co-ord Set",
+        "tops-kurties": "Tops & Kurties",
         "3-piece-set": "3 Piece Set",
+        "co-ord-set": "Co-ord Set",
         "frock": "Frock",
-        "set-mundu": "Set Mundu",
-        "pavada": "Pavada",
-        "pavada-blouse": "Pavada Blouse",
-        "dupatta": "Dupatta",
-        "2-piece-set": "2 Piece Set",
-        "dress-material": "Dress Material",
+        "readymade-blouse": "Readymade Blouse",
         "dhavani-set": "Dhavani Set",
-        "blouse": "Blouse",
+        "dupatta": "Dupatta",
+        "bottom-wear": "Bottom Wear",
+        "kids-wear": "Kids Wear",
+        "unstitched-salwar-material": "Unstitched Salwar Material",
+        "pavada-blouse": "Pavada Blouse",
+        "2-piece-set": "2 Piece Set",
         "kaftan": "Kaftan",
-        "short-top": "Short Top",
-        "pant": "Pant",
         "skirt-top": "Skirt & Top",
     },
     "saree": {
         "saree": "Saree",
+        "silk": "Silk",
+        "cotton": "Cotton",
         "set-saree": "Set Saree",
+        "set-mundu": "Set Mundu",
+        "fancy": "Fancy",
         **{
             _slug: _name
             for _slug, _name in (
-                ("traditional-heritage-silk-sarees", "Traditional & Heritage Silk Sarees"),
                 ("banarasi", "Banarasi"), ("kanjeevaram", "Kanjeevaram"), ("chanderi", "Chanderi"),
                 ("patola", "Patola"), ("paithani", "Paithani"), ("tant", "Tant"),
                 ("chanderi-cotton", "Chanderi Cotton"), ("mulmul", "Mulmul"), ("sambalpuri", "Sambalpuri"),
@@ -936,7 +936,7 @@ ALLOWED_SUBCATEGORIES: dict[str, dict[str, str]] = {
                 ("tissue-silk", "Tissue Silk"), ("modal-n-semi-modal", "Modal N Semi Modal"),
                 ("semi-katan", "Semi Katan"), ("wedding-collection", "Wedding Collection"),
                 ("mirror-saree", "Mirror Saree"), ("kanchi-cotton", "Kanchi Cotton"),
-                ("kalyani-cotton", "Kalyani Cotton"), ("mul-cotton", "Mul Cotton"),
+                ("kalyani-cotton", "Kalyani Cotton"),
                 ("999-below-saress-offer", "999 Below Sarees Offer"),
             )
         },
@@ -946,12 +946,12 @@ ALLOWED_SUBCATEGORIES: dict[str, dict[str, str]] = {
         "earrings": "Earrings",
         "necklace": "Necklace",
         "bangles": "Bangles",
-        "hair-clip": "Hair Clip",
+        "hair-accessories": "Hair Accessories",
         "glass-bangles": "Glass Bangles",
         "tic-tac": "Tic Tac",
-        "bracelets": "Bracelets",
+        "bracelet": "Bracelet",
         "eye-liner": "Eye Liner",
-        "ear-chain": "Ear Chain",
+        "ear-chains": "Ear Chains",
         "safety-pin": "Safety Pin",
         "nose-pin": "Nose Pin",
         "ear-supporters": "Ear Supporters",
@@ -964,24 +964,49 @@ ALLOWED_SUBCATEGORIES: dict[str, dict[str, str]] = {
 }
 OTHERS_SUBCATEGORY: dict[str, tuple[str, str]] = {
     "clothing": ("Others", "others"),
-    "accessories": ("Others", "accessories-others"),
+    "accessories": ("Other Accessories", "accessories-others"),
     "saree": ("Others", "saree-others"),
 }
 SAREE_SUBCATEGORY_SLUGS = set(ALLOWED_SUBCATEGORIES["saree"])
 _SUBCATEGORY_ALIASES = {
+    "kurti": "tops-kurties",
+    "kurtis": "tops-kurties",
+    "kurthi": "tops-kurties",
+    "top": "tops-kurties",
+    "tops": "tops-kurties",
+    "short-top": "tops-kurties",
+    "tops-kurtis": "tops-kurties",
+    "tops-and-kurties": "tops-kurties",
+    "blouse": "readymade-blouse",
+    "blouses": "readymade-blouse",
+    "pant": "bottom-wear",
+    "pants": "bottom-wear",
+    "pavada": "bottom-wear",
+    "pavadai": "bottom-wear",
+    "dress-material": "unstitched-salwar-material",
+    "unstitched-salwar": "unstitched-salwar-material",
+    "kids": "kids-wear",
+    "kid-wear": "kids-wear",
+    "traditional-heritage-silk-sarees": "silk",
+    "silk-saree": "silk",
+    "silk-sarees": "silk",
+    "mul-cotton": "cotton",
+    "cotton-saree": "cotton",
+    "cotton-sarees": "cotton",
+    "bracelets": "bracelet",
+    "ear-chain": "ear-chains",
+    "hair-clip": "hair-accessories",
+    "hair-clips": "hair-accessories",
     "2-pcs-set": "2-piece-set",
     "3-pcs-set": "3-piece-set",
     "coord-set": "co-ord-set",
     "co-ord-sets": "co-ord-set",
     "fork": "frock",
     "pattupavada": "pavada-blouse",
-    "pavadai": "pavada",
     "pavada-blouses": "pavada-blouse",
     "set-mund": "set-mundu",
     "duppatta": "dupatta",
-    "pants": "pant",
     "skirts-top": "skirt-top",
-    "hair-clips": "hair-clip",
     "earring": "earrings",
     "bangle": "bangles",
     "anklet": "anklets",
@@ -989,73 +1014,109 @@ _SUBCATEGORY_ALIASES = {
     "malas": "necklace",
     "necklaces": "necklace",
 }
+_SUB_SUBCATEGORIES: dict[str, dict[str, str]] = {
+    "necklace": {"fancy": "Fancy", "haaram": "Haaram", "oxidized": "Oxidized", "traditional": "Traditional", "simple-chain": "Simple Chain"},
+    "earrings": {"jumkhas": "Jumkhas", "stud": "Stud", "fancy": "Fancy", "oxidised": "Oxidised"},
+    "bangles": {"fancy": "Fancy", "glass-bangle": "Glass Bangle", "oxidized": "Oxidized", "traditional": "Traditional", "kids": "Kids"},
+}
+_SUB_SUBCATEGORY_ALIASES: dict[str, dict[str, str]] = {
+    "necklace": {"long-haram": "haaram", "haram": "haaram", "oxidised": "oxidized"},
+    "earrings": {"jumkha": "jumkhas", "studs": "stud", "oxidized": "oxidised"},
+    "bangles": {"glass-bangles": "glass-bangle", "oxidised": "oxidized", "kid": "kids"},
+}
 
 _CATEGORY_IMAGES: dict[str, str] = {
     **{
         slug: f"/assets/category-tiles/{slug}.{ext}"
         for slug, ext in {
-            "kurti": "jpg", "top": "jpg", "saree": "jpg", "co-ord-set": "jpg", "3-piece-set": "jpg",
-            "frock": "jpg", "set-mundu": "jpg", "pavada": "jpg", "pavada-blouse": "jpg", "set-saree": "jpg", "dupatta": "jpeg",
-            "2-piece-set": "jpg", "dress-material": "jpg", "dhavani-set": "jpeg", "blouse": "jpg",
-            "kaftan": "jpg", "short-top": "jpg", "pant": "jpg", "skirt-top": "jpg",
-            "bindi": "jpg", "earrings": "jpg", "necklace": "jpg", "bangles": "jpg", "hair-clip": "jpg",
-            "glass-bangles": "jpg", "tic-tac": "jpg", "bracelets": "jpg", "eye-liner": "jpg",
-            "ear-chain": "jpg", "safety-pin": "jpg", "nose-pin": "jpg", "ear-supporters": "jpg",
+            "saree": "jpg", "co-ord-set": "jpg", "3-piece-set": "jpg",
+            "frock": "jpg", "set-mundu": "jpg", "pavada-blouse": "jpg", "set-saree": "jpg", "dupatta": "jpeg",
+            "2-piece-set": "jpg", "dhavani-set": "jpeg",
+            "kaftan": "jpg", "skirt-top": "jpg",
+            "bindi": "jpg", "earrings": "jpg", "necklace": "jpg", "bangles": "jpg",
+            "glass-bangles": "jpg", "tic-tac": "jpg", "eye-liner": "jpg",
+            "safety-pin": "jpg", "nose-pin": "jpg", "ear-supporters": "jpg",
             "anklets": "jpg", "hip-chain": "jpg", "nettichutti": "jpg", "sticker": "jpg", "saree-pin": "jpg",
         }.items()
     },
+    "tops-kurties": "/assets/category-tiles/kurti.jpg",
+    "readymade-blouse": "/assets/category-tiles/blouse.jpg",
+    "bottom-wear": "/assets/category-tiles/pant.jpg",
+    "kids-wear": "/assets/category-tiles/frock.jpg",
+    "unstitched-salwar-material": "/assets/category-tiles/dress-material.jpg",
+    "bracelet": "/assets/category-tiles/bracelets.jpg",
+    "ear-chains": "/assets/category-tiles/ear-chain.jpg",
+    "hair-accessories": "/assets/category-tiles/hair-clip.jpg",
     "others": "/assets/category-tiles/others.jpeg",
     "accessories-others": "/assets/category-tiles/accessories-others.jpg",
     "saree-others": "/assets/category-tiles/saree-others.jpg",
     **{
         slug: "/assets/category-tiles/all-sarees.jpeg"
         for slug in ALLOWED_SUBCATEGORIES["saree"]
-        if slug not in ("saree", "set-saree")
+        if slug not in ("saree", "set-saree", "set-mundu")
     },
 }
 _CATEGORY_DISPLAY_ORDER = (
-    ("clothing", "kurti"),
-    ("clothing", "top"),
-    ("saree", "saree"),
-    ("clothing", "co-ord-set"),
-    ("clothing", "3-piece-set"),
-    ("clothing", "frock"),
-    ("clothing", "set-mundu"),
-    ("clothing", "pavada"),
-    ("clothing", "pavada-blouse"),
+    ("saree", "silk"),
+    ("saree", "cotton"),
     ("saree", "set-saree"),
-    ("clothing", "dupatta"),
-    ("clothing", "2-piece-set"),
-    ("clothing", "dress-material"),
+    ("saree", "set-mundu"),
+    ("saree", "fancy"),
+    ("clothing", "tops-kurties"),
+    ("clothing", "3-piece-set"),
+    ("clothing", "co-ord-set"),
+    ("clothing", "frock"),
+    ("clothing", "readymade-blouse"),
     ("clothing", "dhavani-set"),
-    ("clothing", "blouse"),
+    ("clothing", "dupatta"),
+    ("clothing", "bottom-wear"),
+    ("clothing", "kids-wear"),
+    ("clothing", "unstitched-salwar-material"),
+    ("accessories", "necklace"),
+    ("accessories", "earrings"),
+    ("accessories", "bangles"),
+    ("accessories", "anklets"),
+    ("accessories", "bracelet"),
+    ("accessories", "hip-chain"),
+    ("accessories", "ear-chains"),
+    ("accessories", "hair-accessories"),
+    ("accessories", "nose-pin"),
+    ("saree", "saree"),
+    ("clothing", "pavada-blouse"),
+    ("clothing", "2-piece-set"),
     ("clothing", "kaftan"),
-    ("clothing", "short-top"),
-    ("clothing", "pant"),
     ("clothing", "skirt-top"),
     ("accessories", "bindi"),
-    ("accessories", "earrings"),
-    ("accessories", "necklace"),
-    ("accessories", "bangles"),
-    ("accessories", "hair-clip"),
     ("accessories", "glass-bangles"),
     ("accessories", "tic-tac"),
-    ("accessories", "bracelets"),
     ("accessories", "eye-liner"),
-    ("accessories", "ear-chain"),
     ("accessories", "safety-pin"),
-    ("accessories", "nose-pin"),
     ("accessories", "ear-supporters"),
-    ("accessories", "anklets"),
-    ("accessories", "hip-chain"),
     ("accessories", "nettichutti"),
     ("accessories", "sticker"),
     ("accessories", "saree-pin"),
-    *(("saree", slug) for slug in ALLOWED_SUBCATEGORIES["saree"] if slug not in ("saree", "set-saree")),
+    *(
+        ("saree", slug)
+        for slug in ALLOWED_SUBCATEGORIES["saree"]
+        if slug not in ("saree", "silk", "cotton", "set-saree", "set-mundu", "fancy")
+    ),
     ("clothing", "others"),
     ("saree", "saree-others"),
     ("accessories", "accessories-others"),
 )
+
+
+def _normalize_sub_subcategory(subcategory_slug: str | None, name: str | None) -> tuple[str | None, str | None]:
+    if not name:
+        return None, None
+    slug = _slugify(name, "")
+    if not slug:
+        return name, None
+    allowed = _SUB_SUBCATEGORIES.get(subcategory_slug or "")
+    if allowed is None:
+        return name, slug
+    slug = _SUB_SUBCATEGORY_ALIASES.get(subcategory_slug or "", {}).get(slug, slug)
+    return (allowed[slug], slug) if slug in allowed else (name, slug)
 
 
 def _normalize_subcategory(category_slug: str | None, name: str | None) -> tuple[str | None, str | None]:
@@ -1267,6 +1328,7 @@ def _category_fields(item: dict[str, Any], subcategories_seen: dict[tuple[str, s
     if _SUBCATEGORY_ALIASES.get(raw_sub_slug, raw_sub_slug) in SAREE_SUBCATEGORY_SLUGS:
         category_slug = "saree"
     subcategory_name, subcategory_slug = _normalize_subcategory(category_slug, subcategory_name)
+    sub_subcategory_name, sub_subcategory_slug = _normalize_sub_subcategory(subcategory_slug, sub_subcategory_name)
     if category_slug and subcategory_name and subcategory_slug:
         subcategories_seen[(category_slug, subcategory_slug)] = subcategory_name
     return {
@@ -1274,7 +1336,7 @@ def _category_fields(item: dict[str, Any], subcategories_seen: dict[tuple[str, s
         "subcategory_name": subcategory_name,
         "subcategory_slug": subcategory_slug,
         "sub_subcategory_name": sub_subcategory_name,
-        "sub_subcategory_slug": (_slugify(sub_subcategory_name, "") or None) if sub_subcategory_name else None,
+        "sub_subcategory_slug": sub_subcategory_slug,
         "category_hierarchy_valid": hierarchy_valid,
     }
 

@@ -32,9 +32,9 @@ export default function Home() {
           <p>Distinct edits, thoughtfully selected. Find the pieces that feel like you.</p>
         </div>
         <div className="mh-category-grid">
-          <Link className="mh-category-card" to="/clothing/kurti">
+          <Link className="mh-category-card"           to="/clothing/tops-kurties">
             <img src="/assets/category-tiles/kurti.jpg" alt="Kurti collection" />
-            <span className="mh-category-copy"><strong>Kurti</strong><span>Shop Now</span></span>
+            <span className="mh-category-copy"><strong>Tops & Kurties</strong><span>Shop Now</span></span>
           </Link>
           <Link className="mh-category-card" to="/clothing/co-ord-set">
             <img src="/assets/category-tiles/co-ord-set.jpg" alt="Co-ord set collection" />
@@ -61,7 +61,7 @@ export default function Home() {
             <p>Fresh silhouettes, familiar ease. A first look at the pieces we’re wearing now.</p>
           </div>
           <div className="mh-arrival-grid">
-            <Link className="mh-arrival-card" to="/clothing/top">
+            <Link className="mh-arrival-card"             to="/clothing/tops-kurties">
               <div><img src="/assets/category/DSC_5679.jpg.webp" alt="Kurti in the new edit" /></div>
               <span><strong>Soft structure</strong><small>Explore kurtis</small></span>
             </Link>
