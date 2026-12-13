@@ -17,7 +17,7 @@ const houses = [
     description: 'Versatile Indian dresses and silhouettes for women and girls—crafted for quiet everyday moments and grand celebrations alike.',
     links: [
       ['Tops & Kurties', '/clothing/tops-kurties'],
-      ['Kaftans', '/clothing/kaftan'],
+      ['Bottom Wear', '/clothing/bottom-wear'],
       ['Co-ord sets', '/clothing/co-ord-set'],
       ['Girls', '/clothing'],
     ],
@@ -56,7 +56,7 @@ const houses = [
     links: [
       ['Silk', '/saree/silk'],
       ['Set Saree', '/saree/set-saree'],
-      ['Georgette', '/saree/georgette'],
+      ['Fancy', '/saree/fancy'],
       ['Cotton', '/saree/cotton'],
     ],
     housePhoto: '/assets/category-tiles/home-pallu-full.jpeg',

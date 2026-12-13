@@ -9,6 +9,7 @@ from ..services.product_visibility import filter_storefront_products
 
 router = APIRouter(prefix="/categories", tags=["categories"])
 _LEGACY_CATEGORY_SLUGS = {"pattupavada": "pavada-blouse"}
+_ALL_SLUG_BY_TYPE = {"saree": "all-sarees", "clothing": "all-clothing"}
 
 
 @router.get("", response_model=list[CategoryOut])
@@ -22,6 +23,8 @@ def list_categories(type: Optional[Literal["clothing", "accessories", "saree"]] 
         rows = query.order("display_order").execute().data or []
         if type:
             live = _slugs_with_products(supabase, type)
+            if live:
+                live |= {_ALL_SLUG_BY_TYPE[type]} if type in _ALL_SLUG_BY_TYPE else set()
             rows = [row for row in rows if row["slug"] in live]
         return rows
 

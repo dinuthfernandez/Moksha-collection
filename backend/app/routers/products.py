@@ -16,6 +16,7 @@ from ..services.zoho_inventory import ZohoInventoryClient, load_product_group_me
 from ..config import get_settings
 
 router = APIRouter(prefix="/products", tags=["products"])
+ALL_SUBCATEGORIES_BY_SLUG = {"all-sarees": "saree", "all-clothing": "clothing"}
 
 
 def _with_discounts(result: ProductListOut) -> ProductListOut:
@@ -157,6 +158,10 @@ def list_products(
     if vendor_id and moksha_only:
         raise HTTPException(status_code=422, detail="Choose either a vendor or Moksha products")
 
+    if category_slug in ALL_SUBCATEGORIES_BY_SLUG and not category:
+        category = ALL_SUBCATEGORIES_BY_SLUG[category_slug]
+    if category_slug in ALL_SUBCATEGORIES_BY_SLUG:
+        category_slug = None
     supabase = get_supabase()
 
     def build(in_stock: bool):

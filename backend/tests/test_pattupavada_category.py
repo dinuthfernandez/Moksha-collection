@@ -71,7 +71,9 @@ class FakeSupabase:
 class PattupavadaCategoryTests(unittest.TestCase):
     def test_zoho_values_map_to_image_names(self):
         self.assertEqual(_normalize_subcategory("clothing", "Pavada"), ("Bottom Wear", "bottom-wear"))
-        self.assertEqual(_normalize_subcategory("clothing", "Pattupavada"), ("Pavada Blouse", "pavada-blouse"))
+        self.assertEqual(_normalize_subcategory("clothing", "Pattupavada"), ("Others", "others"))
+        self.assertEqual(_normalize_subcategory("saree", "Georgette"), ("Others", "saree-others"))
+        self.assertEqual(_normalize_subcategory("accessories", "Bindi"), ("Other Accessories", "accessories-others"))
         self.assertEqual(_normalize_subcategory("clothing", "Kurti"), ("Tops & Kurties", "tops-kurties"))
         self.assertEqual(_normalize_subcategory("saree", "Mul Cotton"), ("Cotton", "cotton"))
         self.assertEqual(_normalize_subcategory("accessories", "Hair Clip"), ("Hair Accessories", "hair-accessories"))
