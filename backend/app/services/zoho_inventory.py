@@ -678,9 +678,19 @@ def _extract_clearance(item: dict[str, Any]) -> bool:
     return False
 
 
+def _has_new_sku(item: dict[str, Any]) -> bool:
+    """The custom "New SKU" field (cf_new_sku) must be filled in for an item to be shown."""
+    return bool((_extract_custom_field(item, "cf_new_sku", "New SKU") or "").strip())
+
+
 def _is_online_store_enabled(item: dict[str, Any]) -> bool:
-    # Shown on the website only when the item is active AND its "Show in website" box is ticked.
-    return item.get("status") == "active" and _extract_online_flag(item) and is_storefront_product(_extract_sku(item))
+    # Shown on the website only when the item is active, its "Show in website" box is ticked and "New SKU" is filled.
+    return (
+        item.get("status") == "active"
+        and _extract_online_flag(item)
+        and _has_new_sku(item)
+        and is_storefront_product(_extract_sku(item))
+    )
 
 
 def _extract_brand(item: dict[str, Any]) -> str | None:
@@ -1504,7 +1514,7 @@ def _write_products_to_supabase(items: list[dict[str, Any]], partial: bool = Fal
         zoho_item_id
         for zoho_item_id in disabled_item_ids
         if any(
-            _extract_item_id(i) == zoho_item_id and i.get("status") == "active" and _extract_online_flag(i) is False
+            _extract_item_id(i) == zoho_item_id and i.get("status") == "active" and (_extract_online_flag(i) is False or not _has_new_sku(i))
             for i in items
         )
     }

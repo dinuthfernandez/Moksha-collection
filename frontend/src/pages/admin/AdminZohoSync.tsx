@@ -53,6 +53,7 @@ export default function AdminZohoSync() {
       <h1 style={{ fontSize: '1.3rem', marginBottom: '0.25rem' }}>Manual sync from Zoho</h1>
       <p style={{ color: '#666', marginBottom: '1rem' }}>
         Search a product by SKU, select it, then fetch all its details and image from Zoho again.
+        Items without a "New SKU" in Zoho are hidden from the website.
       </p>
 
       <input
