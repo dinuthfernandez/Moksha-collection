@@ -1549,7 +1549,7 @@ WITH keep(zoho_item_id) AS (VALUES
   ('6877211000007254908'),
   ('6877211000007254917')
 )
-UPDATE products p
+UPDATE moksha_collection.products p
 SET is_active = false
 WHERE p.vendor_id IS NULL
   AND p.zoho_item_id IS NOT NULL
