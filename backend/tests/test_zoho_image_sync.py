@@ -31,7 +31,7 @@ class ZohoImageSyncTests(unittest.TestCase):
             "image_url": "https://example.test/old.jpg",
             "image_source_id": "image-1",
             "zoho_group_id": None,
-            "zoho_group_name": None,
+            "zoho_group_name": "Kurti",
             "is_primary_variant": True,
             **zoho_inventory._light_record(self.item),
             **zoho_inventory._category_fields(self.item, {}),
@@ -108,9 +108,9 @@ class ZohoImageSyncTests(unittest.TestCase):
 
     def test_light_sync_regroups_renamed_and_removed_group_members(self):
         items = [
-            {**self.item, "item_id": "a", "group_id": "b", "group_name": "B"},
-            {**self.item, "item_id": "b", "group_id": "a", "group_name": "A"},
-            {**self.item, "item_id": "c", "group_id": "b", "group_name": "B"},
+            {**self.item, "item_id": "a", "name": "B", "group_id": "b", "group_name": "B"},
+            {**self.item, "item_id": "b", "name": "A", "group_id": "a", "group_name": "A"},
+            {**self.item, "item_id": "c", "name": "B", "group_id": "b", "group_name": "B"},
         ]
         rows = [
             {**self.row, "id": "a", "zoho_item_id": "a", "zoho_group_id": "a", "zoho_group_name": "A", "size": "S"},
@@ -144,7 +144,7 @@ class ZohoImageSyncTests(unittest.TestCase):
 
     def test_full_sync_saves_and_clears_zoho_group_fields(self):
         client = Mock()
-        item = {**self.item, "group_id": "group-1", "group_name": "Silk Saree"}
+        item = {**self.item, "name": "Silk Saree", "group_id": "group-1", "group_name": "Sarees"}
         updates, _, _, _ = self.run_light_sync([item], [self.row], client, light=False)
         self.assertEqual(updates[0][1]["zoho_group_id"], "group-1")
         self.assertEqual(updates[0][1]["zoho_group_name"], "Silk Saree")
@@ -154,7 +154,7 @@ class ZohoImageSyncTests(unittest.TestCase):
         grouped_row = {**self.row, "zoho_group_id": "group-1", "zoho_group_name": "Silk Saree"}
         updates, _, _, _ = self.run_light_sync([self.item], [grouped_row], client, light=False)
         self.assertIsNone(updates[0][1]["zoho_group_id"])
-        self.assertIsNone(updates[0][1]["zoho_group_name"])
+        self.assertEqual(updates[0][1]["zoho_group_name"], "Kurti")
 
     def test_missing_group_fields_fail_instead_of_clearing_existing_values(self):
         item = {key: value for key, value in self.item.items() if key != "group_name"}
@@ -166,7 +166,7 @@ class ZohoImageSyncTests(unittest.TestCase):
         old_sibling = {**self.row, "id": "old", "zoho_group_name": "A", "size": "M", "is_primary_variant": False}
         new_sibling = {**self.row, "id": "new", "zoho_group_name": "B", "size": "M", "is_primary_variant": True}
         client = Mock()
-        client.fetch_item.return_value = {**self.item, "group_id": "b", "group_name": "B", "cf_size": "S"}
+        client.fetch_item.return_value = {**self.item, "name": "B", "group_id": "b", "group_name": "B", "cf_size": "S"}
         client.download_item_image.return_value = None
         supabase = Mock()
         supabase.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [row]

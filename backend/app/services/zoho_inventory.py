@@ -1279,6 +1279,8 @@ def _zoho_group_fields(item: dict[str, Any]) -> dict[str, str | None]:
         if value is not None and not isinstance(value, str):
             raise ValueError(f"Zoho item {_extract_item_id(item)} has invalid {source}")
         fields[target] = (value.strip() or None) if value is not None else None
+    # Zoho's group names are generic categories ("Earrings"), so group variants by design name instead.
+    fields["zoho_group_name"] = _extract_name(item).strip() or fields["zoho_group_name"]
     return fields
 
 
