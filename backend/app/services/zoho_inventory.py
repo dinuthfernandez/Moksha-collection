@@ -1281,15 +1281,18 @@ def _light_record(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def _zoho_group_fields(item: dict[str, Any]) -> dict[str, str | None]:
-    fields = {}
-    for source, target in (("group_id", "zoho_group_id"), ("group_name", "zoho_group_name")):
-        if source not in item:
-            raise ValueError(f"Zoho item {_extract_item_id(item)} is missing {source}; product group was not synced")
-        value = item[source]
-        if value is not None and not isinstance(value, str):
-            raise ValueError(f"Zoho item {_extract_item_id(item)} has invalid {source}")
-        fields[target] = (value.strip() or None) if value is not None else None
-    return fields
+    if "group_id" not in item:
+        raise ValueError(f"Zoho item {_extract_item_id(item)} is missing group_id; product group was not synced")
+    group_id = item["group_id"]
+    if group_id is not None and not isinstance(group_id, str):
+        raise ValueError(f"Zoho item {_extract_item_id(item)} has invalid group_id")
+    # Cards are grouped by the custom "group name" field (cf_group_name); Zoho omits it when empty,
+    # and an item without one is its own product.
+    group_name = (_extract_custom_field(item, "cf_group_name", "group name") or "").strip()
+    return {
+        "zoho_group_id": (group_id.strip() or None) if group_id is not None else None,
+        "zoho_group_name": group_name or None,
+    }
 
 
 def _category_fields(item: dict[str, Any], subcategories_seen: dict[tuple[str, str], str]) -> dict[str, Any]:

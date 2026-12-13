@@ -512,7 +512,7 @@ function ZohoSyncCard({ token, onDone }: { token: string | null; onDone: () => v
   return (
     <div className="sa-card sa-sync">
       <h2>Zoho → Supabase sync</h2>
-      <p className="sa-status">Only items with "Show in website" ticked and "New SKU" filled in Zoho are shown.</p>
+      <p className="sa-status">Only items with "Show in website" ticked and "New SKU" filled in Zoho are shown. Cards are grouped by the Zoho "group name" field; items without one show as their own card.</p>
       <p className="sa-status" aria-live="polite">
         Automatic sync: {automatic === null ? 'status unavailable' : automatic.enabled ? 'ON' : 'OFF'}
       </p>
